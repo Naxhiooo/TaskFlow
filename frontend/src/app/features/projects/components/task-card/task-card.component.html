@@ -1,0 +1,59 @@
+<div class="task-card">
+  <div class="task-card-header">
+    <span
+      class="priority-badge"
+      [style.background-color]="task.priority | priorityLabel:'color'">
+      {{ task.priority | priorityLabel }}
+    </span>
+    @if (task._count?.comments) {
+      <span class="comment-count">💬 {{ task._count!.comments }}</span>
+    }
+  </div>
+
+  @if (task.labels?.length) {
+    <div class="task-labels">
+      @for (l of task.labels!; track l.label.id) {
+        <span class="task-label-chip" [style.background-color]="l.label.color">{{ l.label.name }}</span>
+      }
+    </div>
+  }
+
+  <h4 class="task-title">{{ task.title | truncate:80 }}</h4>
+
+  @if (task.description) {
+    <p class="task-desc">{{ task.description | truncate:120 }}</p>
+  }
+
+  <div class="task-card-footer">
+    @if (task.dueDate) {
+      <span class="due-date" [class.due-date--overdue]="isOverdue">
+        {{ isOverdue ? '⚠️' : '📅' }} {{ task.dueDate | dateFormat }}
+      </span>
+    }
+
+    @if (task.assignees?.length) {
+      <div class="assignee-stack">
+        @for (a of task.assignees!.slice(0, 3); track a.userId) {
+          @if (a.user.avatarUrl) {
+            <img
+              class="assignee-avatar assignee-avatar--photo"
+              [src]="a.user.avatarUrl"
+              [alt]="a.user.name"
+              [title]="a.user.name" />
+          } @else {
+            <span
+              class="assignee-avatar"
+              [title]="a.user.name">
+              {{ a.user.name | initials }}
+            </span>
+          }
+        }
+        @if (task.assignees!.length > 3) {
+          <span class="assignee-avatar assignee-avatar--overflow" [title]="task.assignees!.length + ' asignados'">
+            +{{ task.assignees!.length - 3 }}
+          </span>
+        }
+      </div>
+    }
+  </div>
+</div>

@@ -1,0 +1,24 @@
+<div class="auth-form-wrapper">
+  @if (status() === 'loading') {
+    <div class="verify-icon">⏳</div>
+    <h1 class="auth-title">Verificando tu cuenta...</h1>
+    <p class="auth-subtitle">Un momento, por favor.</p>
+  }
+
+  @if (status() === 'success') {
+    <div class="verify-icon">✅</div>
+    <h1 class="auth-title">¡Cuenta verificada!</h1>
+    <p class="auth-subtitle">Redirigiendo al dashboard...</p>
+  }
+
+  @if (status() === 'error') {
+    <div class="verify-icon">❌</div>
+    <h1 class="auth-title">Enlace inválido</h1>
+    <p class="auth-subtitle">{{ message() }}</p>
+    <p class="auth-footer">
+      <a routerLink="/auth/register">Crear nueva cuenta</a>
+      &nbsp;·&nbsp;
+      <a routerLink="/auth/login">Iniciar sesión</a>
+    </p>
+  }
+</div>

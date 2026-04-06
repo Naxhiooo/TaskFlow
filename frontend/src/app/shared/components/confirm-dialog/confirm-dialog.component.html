@@ -1,0 +1,22 @@
+@if (dialog.state(); as s) {
+  <div class="modal-overlay" (click)="dialog.respond(false)">
+    <div class="modal confirm-modal" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h2>{{ s.title }}</h2>
+      </div>
+      <div class="modal-body confirm-modal-body">
+        <p>{{ s.message }}</p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" (click)="dialog.respond(false)">Cancelar</button>
+        <button
+          class="btn"
+          [class.btn-danger]="s.danger !== false"
+          [class.btn-primary]="s.danger === false"
+          (click)="dialog.respond(true)">
+          {{ s.confirmLabel }}
+        </button>
+      </div>
+    </div>
+  </div>
+}

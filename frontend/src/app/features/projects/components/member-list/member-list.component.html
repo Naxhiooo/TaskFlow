@@ -1,0 +1,48 @@
+<div class="member-list">
+  <div class="section-header">
+    <h2>Miembros del proyecto</h2>
+  </div>
+
+  @if (canManageMembers()) {
+  <form [formGroup]="inviteForm" (ngSubmit)="invite()" class="invite-form">
+    <input type="email" formControlName="email" placeholder="Invitar por email" />
+    <button type="submit" class="btn btn-primary" [disabled]="inviteForm.invalid || inviteLoading()">
+      {{ inviteLoading() ? 'Enviando...' : 'Invitar' }}
+    </button>
+  </form>
+
+  @if (inviteError()) {
+    <p class="invite-feedback invite-feedback--error">⚠ {{ inviteError() }}</p>
+  }
+  @if (inviteSuccess()) {
+    <p class="invite-feedback invite-feedback--success">✓ {{ inviteSuccess() }}</p>
+  }
+  }
+
+  <ul class="members">
+    @for (member of project.members; track member.id) {
+      <li class="member-item">
+        <div class="member-avatar">{{ member.user?.name | initials }}</div>
+        <div class="member-info">
+          <span class="member-name">{{ member.user?.name }}</span>
+          <span class="member-email">{{ member.user?.email }}</span>
+        </div>
+        <span class="member-role role--{{ member.role | lowercase }}">{{ member.role }}</span>
+        @if (canManageMembers() && member.role !== 'OWNER') {
+          <button class="btn-icon danger" (click)="remove(member.userId, member.user?.name ?? '')" title="Remover">✕</button>
+        }
+      </li>
+    }
+
+    @for (invite of project.invitations; track invite.id) {
+      <li class="member-item member-item--pending">
+        <div class="member-avatar member-avatar--pending">?</div>
+        <div class="member-info">
+          <span class="member-name">{{ invite.email }}</span>
+          <span class="member-email">Invitación pendiente</span>
+        </div>
+        <span class="member-role role--pending">PENDIENTE</span>
+      </li>
+    }
+  </ul>
+</div>

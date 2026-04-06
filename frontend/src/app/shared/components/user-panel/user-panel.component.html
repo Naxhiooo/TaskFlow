@@ -1,0 +1,94 @@
+<div class="user-panel">
+
+  <div class="user-panel-header">
+    <button class="user-panel-back" (click)="closed.emit()" title="Volver">←</button>
+    <span class="user-panel-title">Mi perfil</span>
+  </div>
+
+  <div class="user-panel-body">
+
+    <!-- Avatar -->
+    <div class="up-avatar-wrap">
+      <div class="up-avatar-ring">
+        @if (preview() || user()?.avatarUrl) {
+          <img class="up-avatar-img" [src]="preview() ?? user()!.avatarUrl!" alt="avatar" />
+        } @else {
+          <div class="up-avatar-placeholder">{{ user()?.name | initials }}</div>
+        }
+        <label class="up-avatar-edit" title="Cambiar foto">
+          📷
+          <input type="file" accept="image/*" class="up-file-input" (change)="onFileChange($event)" />
+        </label>
+      </div>
+      @if (preview()) {
+        <button class="up-clear-avatar" (click)="clearAvatar()">Quitar</button>
+      }
+    </div>
+
+    <!-- Name -->
+    <div class="up-field">
+      <label class="up-label">Nombre</label>
+      <input class="up-input" type="text" [ngModel]="name()" (ngModelChange)="name.set($event)" maxlength="80" />
+    </div>
+
+    <!-- Email (readonly) -->
+    <div class="up-field">
+      <label class="up-label">Correo</label>
+      <input class="up-input up-input--readonly" type="email" [value]="user()?.email ?? ''" readonly />
+    </div>
+
+    @if (profileMsg()) {
+      <p class="up-msg" [class.up-msg--ok]="profileMsg()!.ok" [class.up-msg--err]="!profileMsg()!.ok">
+        {{ profileMsg()!.text }}
+      </p>
+    }
+
+    <button class="up-btn up-btn--primary" [disabled]="savingProfile() || !name().trim()" (click)="saveProfile()">
+      {{ savingProfile() ? 'Guardando…' : 'Guardar cambios' }}
+    </button>
+
+    <!-- Password section (LOCAL only) -->
+    @if (isLocal()) {
+      <div class="up-divider"></div>
+
+      <button class="up-toggle-pass" (click)="showPassSection.update(v => !v)">
+        🔒 Cambiar contraseña
+        <span class="up-toggle-arrow">{{ showPassSection() ? '▲' : '▼' }}</span>
+      </button>
+
+      @if (showPassSection()) {
+        <div class="up-pass-section">
+          <div class="up-field">
+            <label class="up-label">Contraseña actual</label>
+            <input class="up-input" type="password" [ngModel]="currentPassword()" (ngModelChange)="currentPassword.set($event)" />
+          </div>
+          <div class="up-field">
+            <label class="up-label">Nueva contraseña</label>
+            <input class="up-input" type="password" [ngModel]="newPassword()" (ngModelChange)="newPassword.set($event)" />
+          </div>
+          <div class="up-field">
+            <label class="up-label">Confirmar contraseña</label>
+            <input class="up-input" type="password" [ngModel]="confirmPassword()" (ngModelChange)="confirmPassword.set($event)" />
+          </div>
+
+          @if (passError()) {
+            <p class="up-msg up-msg--err">{{ passError() }}</p>
+          }
+          @if (passwordMsg()) {
+            <p class="up-msg" [class.up-msg--ok]="passwordMsg()!.ok" [class.up-msg--err]="!passwordMsg()!.ok">
+              {{ passwordMsg()!.text }}
+            </p>
+          }
+
+          <button
+            class="up-btn up-btn--primary"
+            [disabled]="savingPassword() || !currentPassword() || !newPassword() || !!passError()"
+            (click)="savePassword()">
+            {{ savingPassword() ? 'Guardando…' : 'Cambiar contraseña' }}
+          </button>
+        </div>
+      }
+    }
+
+  </div>
+</div>

@@ -1,0 +1,141 @@
+<div class="af-feed">
+
+  <div class="af-toolbar">
+    <button class="btn btn-ghost btn-sm" (click)="exportCsv()" title="Exportar actividad a CSV">
+      ↓ Exportar CSV
+    </button>
+  </div>
+
+  <!-- ── Skeleton ─────────────────────────────── -->
+  @if (activityService.loading() && activityService.items().length === 0) {
+    <div class="af-timeline">
+      @for (i of [1,2,3,4,5]; track i) {
+        <div class="af-item">
+          <div class="af-icon-col">
+            <div class="skeleton af-icon-skeleton"></div>
+            <div class="af-line"></div>
+          </div>
+          <div class="af-content af-content--skeleton">
+            <div class="skeleton skeleton-title" style="width:55%;height:13px"></div>
+            <div class="skeleton skeleton-short" style="width:30%;height:11px;margin-top:6px"></div>
+          </div>
+        </div>
+      }
+    </div>
+
+  <!-- ── Empty ─────────────────────────────────── -->
+  } @else if (activityService.items().length === 0) {
+    <div class="af-empty">
+      <span class="af-empty-icon">🕒</span>
+      <p>Sin actividad registrada aún.</p>
+      <span>Las acciones del proyecto aparecerán aquí.</span>
+    </div>
+
+  <!-- ── Timeline ──────────────────────────────── -->
+  } @else {
+    <div class="af-timeline">
+      @for (group of groupedItems(); track group.label) {
+
+        <div class="af-day-label">{{ group.label }}</div>
+
+        @for (item of group.items; track item._id; let last = $last) {
+          <div class="af-item">
+            <div class="af-icon-col">
+              <div class="af-icon" [class]="'af-icon--' + color(item.action)">
+                {{ icon(item.action) }}
+              </div>
+              @if (!last) { <div class="af-line"></div> }
+            </div>
+
+            <div class="af-content">
+              <p class="af-text">
+                @if (item.user?.avatarUrl) {
+                  <img class="af-user-avatar" [src]="item.user!.avatarUrl" [alt]="item.user!.name" />
+                } @else {
+                  <span class="af-user-avatar af-user-avatar--initials">
+                    {{ item.user?.name ?? '?' | initials }}
+                  </span>
+                }
+                <span>
+                  <strong class="af-user-name">{{ item.user?.name ?? 'Usuario' }}</strong>
+                  <span class="af-action-label"> {{ describe(item) }}</span>
+
+                  <!-- Entity name (title / name) -->
+                  @if (item.metadata['title'] || item.metadata['name']) {
+                    <em class="af-entity"> "{{ item.metadata['title'] ?? item.metadata['name'] }}"</em>
+                  }
+
+                  <!-- Status transition pills -->
+                  @if (item.action === 'task.status_changed' && getChanges(item)['status']) {
+                    <span class="af-status-transition">
+                      <span class="af-status-pill af-status-pill--{{ statusColor(getChanges(item)['status'].from + '') }}">
+                        {{ statusLabel(getChanges(item)['status'].from + '') }}
+                      </span>
+                      <span class="af-status-arrow">&#8594;</span>
+                      <span class="af-status-pill af-status-pill--{{ statusColor(getChanges(item)['status'].to + '') }}">
+                        {{ statusLabel(getChanges(item)['status'].to + '') }}
+                      </span>
+                    </span>
+                  }
+
+                  <!-- Priority transition pills -->
+                  @if (getChanges(item)['priority']) {
+                    <span class="af-status-transition">
+                      <span class="af-status-pill af-status-pill--{{ priorityColor(getChanges(item)['priority'].from + '') }}">
+                        {{ priorityLabel(getChanges(item)['priority'].from + '') }}
+                      </span>
+                      <span class="af-status-arrow">&#8594;</span>
+                      <span class="af-status-pill af-status-pill--{{ priorityColor(getChanges(item)['priority'].to + '') }}">
+                        {{ priorityLabel(getChanges(item)['priority'].to + '') }}
+                      </span>
+                    </span>
+                  }
+
+                  <!-- Title rename: show old → new -->
+                  @if (getChanges(item)['title']) {
+                    <span class="af-status-transition">
+                      <em class="af-entity-muted">"{{ getChanges(item)['title'].from }}"</em>
+                      <span class="af-status-arrow">&#8594;</span>
+                      <em class="af-entity">"{{ getChanges(item)['title'].to }}"</em>
+                    </span>
+                  }
+
+                  <!-- Due date change -->
+                  @if (getChanges(item)['dueDate']) {
+                    <span class="af-status-transition">
+                      @if (getChanges(item)['dueDate'].from) {
+                        <span class="af-status-pill af-status-pill--gray">{{ getChanges(item)['dueDate'].from }}</span>
+                        <span class="af-status-arrow">&#8594;</span>
+                      }
+                      @if (getChanges(item)['dueDate'].to) {
+                        <span class="af-status-pill af-status-pill--indigo">{{ getChanges(item)['dueDate'].to }}</span>
+                      } @else {
+                        <span class="af-status-pill af-status-pill--gray">Sin fecha</span>
+                      }
+                    </span>
+                  }
+
+                </span>
+              </p>
+              <span class="af-time">{{ item.createdAt | dateFormat:'relative' }}</span>
+            </div>
+          </div>
+        }
+      }
+    </div>
+
+    <!-- ── Load more ─────────────────────────── -->
+    @if (activityService.hasMore()) {
+      <div class="af-load-more-wrap">
+        <button class="af-load-more" [disabled]="activityService.loading()" (click)="loadMore()">
+          @if (activityService.loading()) {
+            <span class="spinner"></span> Cargando…
+          } @else {
+            Ver más actividad
+          }
+        </button>
+      </div>
+    }
+  }
+
+</div>

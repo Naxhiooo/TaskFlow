@@ -1,0 +1,53 @@
+version: '3.9'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: taskflow_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-taskflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-taskflow123}
+      POSTGRES_DB: ${POSTGRES_DB:-taskflow_db}
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - taskflow_network
+
+  mongodb:
+    image: mongo:7-jammy
+    container_name: taskflow_mongo
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-taskflow}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-taskflow123}
+      MONGO_INITDB_DATABASE: ${MONGO_DB:-taskflow_logs}
+    ports:
+      - '27017:27017'
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      - taskflow_network
+
+  redis:
+    image: redis:7-alpine
+    container_name: taskflow_redis
+    restart: unless-stopped
+    command: redis-server --requirepass ${REDIS_PASSWORD:-taskflow123}
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis_data:/data
+    networks:
+      - taskflow_network
+
+volumes:
+  postgres_data:
+  mongo_data:
+  redis_data:
+
+networks:
+  taskflow_network:
+    driver: bridge

@@ -1,0 +1,304 @@
+# TaskFlow
+
+> A full-stack SaaS project management application built as a portfolio project.
+> Real-time Kanban boards, team collaboration, role-based access, and activity auditing — inspired by Trello and Linear.
+
+---
+
+## Table of Contents
+
+- [Features](#features)
+- [Architecture](#architecture)
+- [Tech Stack](#tech-stack)
+- [Project Structure](#project-structure)
+- [Getting Started](#getting-started)
+- [Demo Credentials](#demo-credentials)
+- [API Overview](#api-overview)
+- [Tests](#tests)
+- [Design Decisions](#design-decisions)
+
+---
+
+## Features
+
+### Task Management
+- **Kanban board** — drag-and-drop across 5 columns (Backlog → To Do → In Progress → In Review → Done) with horizontal auto-scroll
+- **Task details** — title, description, status, priority, due date, multiple assignees, color labels, comments
+- **Multi-assignee** — assign multiple team members per task, shown as stacked avatars on the card
+- **Labels** — project-scoped color labels; create, edit, and delete directly from the task modal
+- **Filters** — filter the Kanban board by priority, assignee, or text search in real time
+- **Role-based task access** — Members can only edit/delete their own tasks; Admins and Owners are unrestricted
+
+### Collaboration
+- **Comments** — per-task threaded comments with inline edit/delete
+- **@mentions** — type `@name` in a comment to mention a member; they receive an instant notification
+- **Real-time sync** — task create/update/delete events broadcast via WebSocket to all project members simultaneously
+
+### Teams & Projects
+- **Projects** — create multiple projects; each has its own board, members, labels, and activity log
+- **Invitations** — invite members by email; invitation accept/decline flow with email notification
+- **Role-based permissions** — Owner, Admin, Member roles enforced on both backend and frontend
+
+### Activity & Analytics
+- **Activity feed** — full audit log per project, grouped by day, with before/after change pills for status, priority, title, and date
+- **Project stats** — KPI cards (total, completed, this week, in-progress), bar charts by status/priority, and workload table per member
+- **Export to CSV** — download the full activity log as a UTF-8 CSV compatible with Excel
+
+### Notifications
+- In-app notification bell with real-time badge counter
+- Notifications for task assignments, comments, @mentions, and project invitations
+- Mark individual or all notifications as read; paginated history
+
+### User Account
+- **Authentication** — local email/password with email verification, plus OAuth via Google and GitHub
+- **JWT** — short-lived access tokens (15 min) with silent refresh (7 day refresh token)
+- **Profile** — update display name, upload avatar image, change password
+
+### UI / UX
+- **Dark / light theme** — toggle in the topbar; respects `prefers-color-scheme` on first load, saved to `localStorage`
+- **Responsive** — sidebar collapses to a slide-in drawer on mobile
+- **Animations** — tab switch fade-in, Kanban column stagger, card entrance, modal scale, notification slide-in
+- **Lazy loading** — all routes are lazily loaded with `loadComponent`; `PreloadAllModules` warms chunks in the background
+
+---
+
+## Architecture
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                        CLIENT (Angular 21)                       │
+│                                                                  │
+│  ┌──────────┐  ┌──────────────┐  ┌──────────┐  ┌────────────┐  │
+│  │  Auth    │  │   Projects   │  │Dashboard │  │  Profile   │  │
+│  │ Feature  │  │   Feature    │  │ Feature  │  │  Feature   │  │
+│  └──────────┘  └──────────────┘  └──────────┘  └────────────┘  │
+│         │               │                                        │
+│         └───────────────┴──── HTTP (JWT Bearer) ───────────────►│
+│                              WebSocket (Socket.io) ─────────────►│
+└─────────────────────────────────────────────────────────────────┘
+                              │
+                              ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                    BACKEND (Express + TypeScript)                 │
+│                                                                  │
+│  Routes → Middleware (auth, RBAC, validation) → Controller       │
+│                         │                                        │
+│                    Service layer                                  │
+│                (business logic, change detection,                 │
+│                 activity logging, notifications)                  │
+│                         │                                        │
+│                  Repository layer                                 │
+│          ┌──────────────┼──────────────┐                         │
+│          │              │              │                         │
+│          ▼              ▼              ▼                         │
+│      Prisma ORM     Mongoose       ioredis                       │
+└──────────┬──────────────┬──────────────┬────────────────────────┘
+           │              │              │
+     ┌─────▼─────┐  ┌─────▼──────┐  ┌──▼─────┐
+     │PostgreSQL │  │  MongoDB   │  │ Redis  │
+     │(relational│  │(audit logs)│  │(cache) │
+     │  data)    │  │            │  │        │
+     └───────────┘  └────────────┘  └────────┘
+```
+
+**Data flow for a task update:**
+1. Angular calls `PATCH /projects/:id/tasks/:taskId`
+2. `requireProjectAccess` + `requireTaskAccess` middlewares validate JWT and check role
+3. `taskService.update` compares old vs new values field-by-field, writes a structured `changes` object
+4. Repository updates PostgreSQL via Prisma; activity log written to MongoDB
+5. Socket.io broadcasts `task:updated` to the project room
+6. Notification sent to newly-added assignees
+
+---
+
+## Tech Stack
+
+### Backend
+| Layer | Technology | Notes |
+|---|---|---|
+| Runtime | Node.js 20 + TypeScript | Strict mode |
+| Framework | Express 4 | Repository + Service pattern |
+| Primary DB | PostgreSQL 16 via Prisma ORM | Migrations, type-safe queries |
+| Audit DB | MongoDB 7 via Mongoose | Append-only activity logs |
+| Cache | Redis 7 via ioredis | Rate limiting |
+| Real-time | Socket.io 4 | Project rooms, task events, notifications |
+| Auth | JWT + Passport.js OAuth2 | Access 15 min / Refresh 7 d |
+| Email | Nodemailer (SMTP) | Invitation + verification emails |
+| File uploads | Multer | Avatar images |
+| Testing | Jest + ts-jest | Unit tests for services (27 tests) |
+
+### Frontend
+| Layer | Technology | Notes |
+|---|---|---|
+| Framework | Angular 21 | Standalone components only |
+| State | Angular Signals | No NgRx or BehaviorSubjects |
+| Drag & drop | Angular CDK `DragDropModule` | Kanban with auto-scroll |
+| Styling | Global SCSS | CSS custom properties, no component styles |
+| Forms | Reactive Forms | With custom validation |
+| Real-time | Socket.io client | Synced with backend rooms |
+| Animations | Pure CSS keyframes | No Angular Animations module needed |
+
+---
+
+## Project Structure
+
+```
+taskflow/
+├── backend/
+│   ├── prisma/
+│   │   ├── schema.prisma          # Full data model
+│   │   └── migrations/            # PostgreSQL migration history
+│   ├── src/
+│   │   ├── __tests__/             # Jest unit tests (27 tests)
+│   │   ├── config/                # DB connections, env, upload, passport
+│   │   ├── controllers/           # Thin request handlers
+│   │   ├── interfaces/            # TypeScript DTOs and response types
+│   │   ├── middlewares/           # auth, RBAC (project + task), error, validation
+│   │   ├── models/                # Mongoose ActivityLog model
+│   │   ├── repositories/          # All DB access (Prisma + Mongoose)
+│   │   ├── routes/                # Express routers
+│   │   ├── services/              # Business logic, notifications, email
+│   │   ├── scripts/seed.ts        # Demo data (15 users, 6 projects, 73 tasks)
+│   │   └── utils/                 # JWT, hashing, response helpers, logging
+│   ├── .env.example
+│   └── jest.config.ts
+│
+├── frontend/
+│   └── src/app/
+│       ├── core/
+│       │   ├── guards/            # authGuard, guestGuard
+│       │   ├── interceptors/      # JWT attach, token refresh, error handling
+│       │   └── services/          # socket, notification, storage, theme
+│       ├── features/
+│       │   ├── auth/              # Login, register, verify email, OAuth callback
+│       │   ├── dashboard/         # Projects overview
+│       │   ├── profile/           # Avatar, name, password
+│       │   └── projects/
+│       │       ├── components/    # kanban-board, task-card, task-modal,
+│       │       │                  # task-comments, activity-feed, project-stats,
+│       │       │                  # member-list, kanban-filters
+│       │       ├── pages/         # project-list, project-detail, join
+│       │       └── services/      # task, project, comment, label, activity, stats
+│       ├── layouts/               # MainLayout (sidebar+topbar), AuthLayout
+│       └── shared/
+│           ├── components/        # toast, confirm-dialog, notification-bell
+│           ├── interfaces/        # Shared TypeScript types
+│           ├── pipes/             # dateFormat, initials, statusLabel
+│           └── utils/             # API error parser
+│
+├── docker-compose.yml             # PostgreSQL + MongoDB + Redis
+└── .gitignore
+```
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- **Node.js 20+**
+- **Docker + Docker Compose** (for the databases)
+
+### 1 — Start the databases
+
+```bash
+docker-compose up -d
+```
+
+Starts PostgreSQL, MongoDB, and Redis with credentials from `.env.example`.
+
+### 2 — Backend
+
+```bash
+cd backend
+cp .env.example .env        # Edit: add JWT secrets, SMTP, OAuth keys
+npm install
+npx prisma migrate dev      # Apply schema to PostgreSQL
+npm run seed                # Load demo data (optional but recommended)
+npm run dev                 # → http://localhost:3000
+```
+
+### 3 — Frontend
+
+```bash
+cd frontend
+npm install
+npm start                   # → http://localhost:4200
+```
+
+---
+
+## Demo Credentials
+
+After running `npm run seed` from the `backend/` directory:
+
+| Role | Email | Password |
+|------|-------|----------|
+| Owner | `demo@taskflow.dev` | `Demo1234!` |
+| Member | `jordan@taskflow.dev` | `Demo1234!` |
+| QA | `sofia@taskflow.dev` | `Demo1234!` |
+
+The seed creates **6 projects**, **73 tasks**, **15 team members**, and **16 comments** with realistic data.
+
+---
+
+## API Overview
+
+Base URL: `http://localhost:3000/api/v1`
+
+| Resource | Method | Endpoint |
+|---|---|---|
+| Auth | POST | `/auth/register`, `/auth/login`, `/auth/logout`, `/auth/refresh` |
+| Me | GET | `/auth/me` |
+| OAuth | GET | `/auth/google`, `/auth/github` |
+| Projects | GET / POST | `/projects` |
+| Project | GET / PATCH / DELETE | `/projects/:id` |
+| Members | POST / DELETE | `/projects/:id/members` |
+| Invitations | POST | `/projects/invitations/accept`, `/invitations/decline` |
+| Tasks | GET / POST | `/projects/:id/tasks` |
+| Task | GET / PUT / DELETE | `/projects/:id/tasks/:taskId` |
+| Comments | GET / POST / PATCH / DELETE | `/projects/:id/tasks/:taskId/comments` |
+| Labels | GET / POST / PATCH / DELETE | `/projects/:id/labels` |
+| Label ↔ Task | POST / DELETE | `/projects/:id/labels/:labelId/tasks/:taskId` |
+| Activity | GET | `/projects/:id/activity?page=1&limit=20` |
+| Activity CSV | GET | `/projects/:id/activity/export` |
+| Stats | GET | `/projects/:id/stats` |
+| Notifications | GET / PATCH | `/notifications`, `/notifications/:id/read`, `/notifications/read-all` |
+| User | PATCH / POST | `/users/me`, `/users/me/password`, `/users/me/avatar` |
+
+---
+
+## Tests
+
+```bash
+cd backend
+npm test              # run all tests
+npm run test:coverage # with coverage report
+```
+
+| Suite | Tests | Coverage focus |
+|---|---|---|
+| `auth.service.test.ts` | 8 | register duplicate check, login validations, token generation |
+| `task.service.test.ts` | 12 | CRUD, change detection (status/priority/multi-field), notification logic |
+| `comment.service.test.ts` | 7 | comment CRUD, author checks, @mention deduplication |
+
+All external dependencies (Prisma, MongoDB, Redis, email) are mocked — tests run in milliseconds with no infrastructure required.
+
+---
+
+## Design Decisions
+
+**Why two databases?**
+PostgreSQL handles all relational data with strict consistency guarantees. MongoDB stores activity logs as an append-only feed — no foreign keys needed, documents are self-contained, and write patterns are insert-only. This avoids adding significant write load to the primary DB.
+
+**Why Angular Signals instead of NgRx?**
+For a project of this size, Signals provide reactive state with zero boilerplate. Each service exposes typed `signal<T>()` values that components read directly. The result is less code, easier debugging, and no action/reducer/selector ceremony.
+
+**Why structured `changes` metadata in activity logs?**
+Storing `{ changes: { status: { from: "TODO", to: "DONE" } } }` instead of a flat string enables the activity feed to render rich before/after UI without re-fetching data and makes the exported CSV informative rather than cryptic.
+
+**Why role-based task access at the middleware level?**
+Putting the ownership check in `requireTaskAccess` middleware keeps the service layer clean and makes it easy to audit security rules in one place. ADMIN/OWNER bypass the check entirely; MEMBER must be creator or assignee.
+
+**Why `PreloadAllModules`?**
+Initial load only downloads the main chunk. After that, Angular preloads all lazy route chunks in the background so navigation feels instant — without the complexity of a custom preloading strategy.

@@ -1,0 +1,71 @@
+<div class="page">
+  <header class="page-header">
+    <div>
+      <h1 class="page-title">Hola, {{ auth.currentUser()?.name }} 👋</h1>
+      <p class="page-subtitle">Aquí tienes un resumen de tus proyectos</p>
+    </div>
+    <a routerLink="/projects" class="btn btn-primary">Ver proyectos</a>
+  </header>
+
+  @if (projectService.loading()) {
+    <div class="stats-grid">
+      @for (i of [1]; track i) {
+        <div class="skeleton-card" style="min-height:88px">
+          <div class="skeleton skeleton-line" style="width:40px;height:32px;border-radius:6px"></div>
+          <div class="skeleton skeleton-short"></div>
+        </div>
+      }
+    </div>
+    <div class="section">
+      <div class="skeleton skeleton-line" style="width:160px;margin-bottom:16px"></div>
+      <div class="projects-grid">
+        @for (i of [1,2,3]; track i) {
+          <div class="skeleton-card">
+            <div class="skeleton skeleton-title"></div>
+            <div class="skeleton skeleton-full"></div>
+            <div class="skeleton skeleton-short" style="margin-top:4px"></div>
+          </div>
+        }
+      </div>
+    </div>
+  } @else {
+    <div class="stats-grid">
+      <div class="stat-card">
+        <span class="stat-number">{{ projectService.projects().length }}</span>
+        <span class="stat-label">Proyectos activos</span>
+      </div>
+    </div>
+
+    <section class="section">
+      <h2 class="section-title">Proyectos recientes</h2>
+      <div class="projects-grid">
+        @for (project of projectService.projects().slice(0, 6); track project.id) {
+          <a [routerLink]="['/projects', project.id]" class="project-card">
+            <h3 class="project-name">{{ project.name }}</h3>
+            <p class="project-desc">{{ project.description || 'Sin descripción' }}</p>
+            @if ((project._count?.tasks ?? 0) > 0) {
+              <div class="project-progress">
+                <div class="project-progress-bar">
+                  <div class="project-progress-fill"
+                    [style.width.%]="((project.doneTasksCount ?? 0) / (project._count!.tasks)) * 100">
+                  </div>
+                </div>
+                <span class="project-progress-label">
+                  {{ project.doneTasksCount ?? 0 }}/{{ project._count!.tasks }} completadas
+                </span>
+              </div>
+            }
+            <div class="project-meta">
+              <span>{{ project.updatedAt | dateFormat:'relative' }}</span>
+            </div>
+          </a>
+        } @empty {
+          <div class="empty-state">
+            <p>No tienes proyectos aún.</p>
+            <a routerLink="/projects" class="btn btn-primary">Crear proyecto</a>
+          </div>
+        }
+      </div>
+    </section>
+  }
+</div>

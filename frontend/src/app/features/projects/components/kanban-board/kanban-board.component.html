@@ -1,0 +1,79 @@
+<app-kanban-filters
+  [members]="members"
+  (filtersChange)="onFiltersChange($event)" />
+
+@if (taskService.loading()) {
+  <div class="kanban-board">
+    @for (i of [1,2,3,4,5]; track i) {
+      <div class="kanban-column">
+        <div class="column-header">
+          <div class="skeleton skeleton-line" style="width:80px;height:13px"></div>
+        </div>
+        <div class="column-tasks" style="gap:8px;display:flex;flex-direction:column;padding-top:8px">
+          @for (j of [1,2]; track j) {
+            <div class="skeleton-card" style="padding:12px;gap:8px">
+              <div class="skeleton skeleton-short" style="height:11px;width:50px;border-radius:10px"></div>
+              <div class="skeleton skeleton-title" style="height:13px"></div>
+              <div class="skeleton skeleton-short" style="height:11px"></div>
+            </div>
+          }
+        </div>
+      </div>
+    }
+  </div>
+} @else {
+
+<div class="kanban-board" cdkDropListGroup #boardRef>
+  @for (status of columns; track status) {
+    <div class="kanban-column">
+
+      <div class="column-header">
+        <span class="column-title">{{ status | statusLabel }}</span>
+        <div class="column-header-actions">
+          <span class="column-count">{{ getColumnTasks(status).length }}</span>
+          <button class="btn-add-task" (click)="openCreate(status)" title="Agregar tarea">+</button>
+        </div>
+      </div>
+
+      <div class="column-tasks"
+           cdkDropList
+           [cdkDropListData]="getColumnTasks(status)"
+           (cdkDropListDropped)="onDrop($event, status)">
+
+        @for (task of getColumnTasks(status); track task.id) {
+          <app-task-card
+            cdkDrag
+            [cdkDragData]="task"
+            [task]="task"
+            [projectId]="projectId"
+            (cdkDragStarted)="onDragStarted()"
+            (cdkDragMoved)="onDragMoved($event)"
+            (cdkDragEnded)="onDragEnded()"
+            (click)="onCardClick(task)">
+
+            <ng-template cdkDragPlaceholder>
+            <div class="drag-placeholder"></div>
+          </ng-template>
+          </app-task-card>
+        } @empty {
+          <div class="empty-column">Sin tareas</div>
+        }
+
+      </div>
+
+    </div>
+  }
+</div>
+
+} <!-- end @else loading -->
+
+@if (modalOpen()) {
+  <app-task-modal
+    [projectId]="projectId"
+    [members]="members"
+    [task]="modalTask()"
+    [defaultStatus]="modalDefaultStatus()"
+    [currentUserRole]="currentUserRole"
+    (closed)="closeModal()"
+    (saved)="closeModal()" />
+}

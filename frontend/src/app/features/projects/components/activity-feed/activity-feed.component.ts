@@ -1,0 +1,157 @@
+import { Component, Input, OnInit, OnDestroy } from '@angular/core';
+import { ActivityService } from '../../services/activity.service';
+import { DateFormatPipe } from '../../../../shared/pipes/date-format.pipe';
+import { InitialsPipe } from '../../../../shared/pipes/initials.pipe';
+import { IActivity } from '../../../../shared/interfaces/activity.interface';
+
+type Changes = Record<string, { from: unknown; to: unknown }>;
+
+@Component({
+  selector: 'app-activity-feed',
+  standalone: true,
+  imports: [DateFormatPipe, InitialsPipe],
+  templateUrl: './activity-feed.component.html',
+})
+export class ActivityFeedComponent implements OnInit, OnDestroy {
+  @Input() projectId!: string;
+
+  constructor(public activityService: ActivityService) {}
+
+  ngOnInit(): void {
+    this.activityService.reset();
+    this.activityService.load(this.projectId).subscribe();
+  }
+
+  ngOnDestroy(): void {
+    this.activityService.reset();
+  }
+
+  loadMore(): void {
+    this.activityService.load(this.projectId, this.activityService.page() + 1).subscribe();
+  }
+
+  exportCsv(): void {
+    this.activityService.exportCsv(this.projectId);
+  }
+
+  /** Returns changes object, handling both new format ({changes:{...}}) and legacy ({previousStatus, status}) */
+  getChanges(item: IActivity): Changes {
+    if (item.metadata['changes']) {
+      return item.metadata['changes'] as Changes;
+    }
+    // Legacy format from before the refactor
+    if (item.metadata['previousStatus']) {
+      return { status: { from: item.metadata['previousStatus'], to: item.metadata['status'] } };
+    }
+    return {};
+  }
+
+  /** Context-aware action verb based on what actually changed */
+  describe(item: IActivity): string {
+    const changes = this.getChanges(item);
+    const keys = Object.keys(changes);
+
+    switch (item.action) {
+      case 'task.status_changed': return 'cambió el estado de';
+      case 'task.deleted':        return 'eliminó la tarea';
+      case 'task.created':        return 'creó la tarea';
+      case 'task.assigned':       return 'asignó';
+      case 'task.updated':
+        if (keys.length === 1) {
+          switch (keys[0]) {
+            case 'priority':   return 'cambió la prioridad de';
+            case 'title':      return 'renombró la tarea';
+            case 'assigneeIds': return 'cambió los asignados de';
+            case 'dueDate':    return 'cambió la fecha límite de';
+            case 'description': return 'actualizó la descripción de';
+          }
+        }
+        return 'actualizó la tarea';
+      case 'comment.created':  return 'comentó en';
+      case 'member.invited':   return 'invitó a un miembro al proyecto';
+      case 'member.joined':    return 'se unió al proyecto';
+      case 'member.removed':   return 'eliminó a un miembro';
+      case 'project.created':  return 'creó el proyecto';
+      case 'project.updated':  return 'actualizó el proyecto';
+      default:                 return item.action;
+    }
+  }
+
+  icon(action: IActivity['action']): string {
+    const map: Record<IActivity['action'], string> = {
+      'task.created':        '＋',
+      'task.updated':        '✎',
+      'task.deleted':        '✕',
+      'task.status_changed': '⇄',
+      'task.assigned':       '⊙',
+      'comment.created':     '✦',
+      'member.invited':      '✉',
+      'member.joined':       '✓',
+      'member.removed':      '−',
+      'project.created':     '★',
+      'project.updated':     '⚙',
+    };
+    return map[action] ?? '•';
+  }
+
+  color(action: IActivity['action']): string {
+    if (action.startsWith('task'))    return 'indigo';
+    if (action.startsWith('comment')) return 'purple';
+    if (action.startsWith('member'))  return 'teal';
+    return 'amber';
+  }
+
+  // ── Status helpers ──────────────────────────────────────
+  statusLabel(status: string): string {
+    const map: Record<string, string> = {
+      BACKLOG: 'Backlog', TODO: 'Por hacer',
+      IN_PROGRESS: 'En progreso', IN_REVIEW: 'En revisión', DONE: 'Completado',
+    };
+    return map[status] ?? status;
+  }
+
+  statusColor(status: string): string {
+    const map: Record<string, string> = {
+      BACKLOG: 'gray', TODO: 'indigo',
+      IN_PROGRESS: 'amber', IN_REVIEW: 'purple', DONE: 'green',
+    };
+    return map[status] ?? 'gray';
+  }
+
+  // ── Priority helpers ────────────────────────────────────
+  priorityLabel(priority: string): string {
+    const map: Record<string, string> = {
+      LOW: 'Baja', MEDIUM: 'Media', HIGH: 'Alta', CRITICAL: 'Crítica',
+    };
+    return map[priority] ?? priority;
+  }
+
+  priorityColor(priority: string): string {
+    const map: Record<string, string> = {
+      LOW: 'gray', MEDIUM: 'indigo', HIGH: 'amber', CRITICAL: 'red',
+    };
+    return map[priority] ?? 'gray';
+  }
+
+  /** Groups items by day label: "Hoy", "Ayer", or formatted date */
+  groupedItems(): { label: string; items: IActivity[] }[] {
+    const groups = new Map<string, IActivity[]>();
+    const now   = new Date();
+    const today = this.dayKey(now);
+    const yesterday = this.dayKey(new Date(now.getTime() - 86_400_000));
+
+    for (const item of this.activityService.items()) {
+      const key = this.dayKey(new Date(item.createdAt));
+      const label = key === today ? 'Hoy'
+                  : key === yesterday ? 'Ayer'
+                  : new Date(item.createdAt).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' });
+      if (!groups.has(label)) groups.set(label, []);
+      groups.get(label)!.push(item);
+    }
+    return [...groups.entries()].map(([label, items]) => ({ label, items }));
+  }
+
+  private dayKey(d: Date): string {
+    return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  }
+}

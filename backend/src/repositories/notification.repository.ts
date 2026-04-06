@@ -1,0 +1,30 @@
+import { prisma } from '../config/database.config';
+import { ICreateNotificationDto } from '../interfaces/notification.interface';
+
+export const notificationRepository = {
+  create: (data: ICreateNotificationDto) =>
+    prisma.notification.create({ data: { ...data, metadata: (data.metadata as object) ?? undefined } }),
+
+  findById: (id: string) =>
+    prisma.notification.findUnique({ where: { id } }),
+
+  findByUser: (userId: string, limit = 30, skip = 0) =>
+    prisma.notification.findMany({
+      where:   { userId },
+      orderBy: { createdAt: 'desc' },
+      take:    limit,
+      skip,
+    }),
+
+  countByUser: (userId: string) =>
+    prisma.notification.count({ where: { userId } }),
+
+  countUnread: (userId: string) =>
+    prisma.notification.count({ where: { userId, read: false } }),
+
+  markRead: (id: string, userId: string) =>
+    prisma.notification.updateMany({ where: { id, userId }, data: { read: true } }),
+
+  markAllRead: (userId: string) =>
+    prisma.notification.updateMany({ where: { userId, read: false }, data: { read: true } }),
+};

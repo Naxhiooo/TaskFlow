@@ -1,0 +1,26 @@
+import { Router } from 'express';
+import { body } from 'express-validator';
+import { labelController } from '../controllers/label.controller';
+import { authenticate } from '../middlewares/auth.middleware';
+import { requireProjectAccess } from '../middlewares/project-access.middleware';
+import { validateRequest } from '../middlewares/validation.middleware';
+
+const router = Router({ mergeParams: true });
+
+router.use(authenticate, requireProjectAccess());
+
+const labelValidation = [
+  body('name').trim().notEmpty().withMessage('Name is required'),
+  body('color').trim().notEmpty().matches(/^#[0-9a-fA-F]{6}$/).withMessage('Color must be a hex color'),
+];
+
+router.get('/',            labelController.getAll);
+router.post('/',           labelValidation, validateRequest, labelController.create);
+router.patch('/:labelId',  labelValidation, validateRequest, labelController.update);
+router.delete('/:labelId', labelController.delete);
+
+// Task ↔ label assignment (nested under tasks)
+router.post('/:labelId/tasks/:taskId',   labelController.addToTask);
+router.delete('/:labelId/tasks/:taskId', labelController.removeFromTask);
+
+export default router;

@@ -1,0 +1,87 @@
+<div class="page">
+  <header class="page-header">
+    <h1 class="page-title">Proyectos</h1>
+    <button class="btn btn-primary" (click)="openModal()">+ Nuevo proyecto</button>
+  </header>
+
+  @if (projectService.loading()) {
+    <div class="projects-grid">
+      @for (i of [1,2,3,4,5,6]; track i) {
+        <div class="skeleton-card">
+          <div class="skeleton skeleton-title"></div>
+          <div class="skeleton skeleton-full"></div>
+          <div class="skeleton skeleton-full"></div>
+          <div class="skeleton skeleton-short" style="margin-top:4px"></div>
+        </div>
+      }
+    </div>
+  } @else {
+    <div class="projects-grid">
+      @for (project of projectService.projects(); track project.id) {
+        <a [routerLink]="['/projects', project.id]" class="project-card">
+          <div class="project-card-top">
+            <h3 class="project-name">{{ project.name }}</h3>
+            @if (isOwner(project.id)) {
+              <button
+                class="btn-icon danger project-delete-btn"
+                title="Eliminar proyecto"
+                (click)="deleteProject($event, project.id, project.name)">
+                🗑
+              </button>
+            }
+          </div>
+          <p class="project-desc">{{ project.description || 'Sin descripción' }}</p>
+
+          @if ((project._count?.tasks ?? 0) > 0) {
+            <div class="project-progress">
+              <div class="project-progress-bar">
+                <div class="project-progress-fill"
+                  [style.width.%]="((project.doneTasksCount ?? 0) / (project._count!.tasks)) * 100">
+                </div>
+              </div>
+              <span class="project-progress-label">
+                {{ project.doneTasksCount ?? 0 }}/{{ project._count!.tasks }} completadas
+              </span>
+            </div>
+          }
+
+          <div class="project-meta">
+            <span>{{ project.members?.length ?? 0 }} miembros</span>
+            <span>{{ project.updatedAt | dateFormat:'relative' }}</span>
+          </div>
+        </a>
+      } @empty {
+        <div class="empty-state">
+          <h3>Crea tu primer proyecto</h3>
+          <p>Organiza tu trabajo y colabora con tu equipo</p>
+          <button class="btn btn-primary" (click)="openModal()">Crear proyecto</button>
+        </div>
+      }
+    </div>
+  }
+</div>
+
+@if (showModal()) {
+  <div class="modal-overlay" (click)="closeModal()">
+    <div class="modal" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h2>Nuevo proyecto</h2>
+        <button class="btn-close" (click)="closeModal()">✕</button>
+      </div>
+      <form [formGroup]="form" (ngSubmit)="create()" class="modal-body">
+        <div class="form-group">
+          <label>Nombre del proyecto</label>
+          <input type="text" formControlName="name" placeholder="Mi proyecto" />
+        </div>
+        <div class="form-group">
+          <label>Descripción (opcional)</label>
+          <textarea formControlName="description" rows="3" placeholder="¿De qué trata este proyecto?"></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" (click)="closeModal()">Cancelar</button>
+          <button type="submit" class="btn btn-primary" [disabled]="form.invalid">Crear</button>
+        </div>
+      </form>
+    </div>
+  </div>
+}

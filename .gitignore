@@ -1,0 +1,45 @@
+# ── Environment / Secrets ─────────────────────────────
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# ── Node ──────────────────────────────────────────────
+node_modules/
+npm-debug.log*
+yarn-error.log
+
+# ── Build outputs ─────────────────────────────────────
+dist/
+build/
+out-tsc/
+
+# ── Prisma ────────────────────────────────────────────
+# Keep schema.prisma and migrations; ignore generated client
+backend/node_modules/.prisma/
+
+# ── Angular ───────────────────────────────────────────
+.angular/cache/
+frontend/dist/
+
+# ── Uploads / user content ────────────────────────────
+backend/uploads/
+
+# ── Coverage ──────────────────────────────────────────
+coverage/
+*.lcov
+
+# ── IDEs ──────────────────────────────────────────────
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+*.sublime-workspace
+
+# ── OS ────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+
+# ── Logs ──────────────────────────────────────────────
+*.log
+logs/

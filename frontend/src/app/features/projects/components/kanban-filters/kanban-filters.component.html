@@ -1,0 +1,33 @@
+<div class="kanban-filters">
+  <form [formGroup]="form" class="filters-form">
+
+    <div class="filter-search">
+      <span class="filter-icon">🔍</span>
+      <input
+        type="text"
+        formControlName="search"
+        placeholder="Buscar tareas..." />
+    </div>
+
+    <select formControlName="priority" class="filter-select">
+      <option value="">Todas las prioridades</option>
+      @for (p of priorities; track p.value) {
+        <option [value]="p.value">{{ p.label }}</option>
+      }
+    </select>
+
+    <select formControlName="assigneeId" class="filter-select">
+      <option value="">Todos los miembros</option>
+      @for (m of members; track m.userId) {
+        <option [value]="m.userId">{{ m.user?.name }}</option>
+      }
+    </select>
+
+    @if (hasActiveFilters) {
+      <button type="button" class="btn-clear-filters" (click)="clear()">
+        ✕ Limpiar
+      </button>
+    }
+
+  </form>
+</div>

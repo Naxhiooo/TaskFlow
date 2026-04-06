@@ -1,0 +1,101 @@
+<div class="page">
+  <div class="profile-layout">
+
+    <!-- ── Datos de la cuenta ─────────────────────────── -->
+    <div class="profile-section">
+      <div class="profile-section-header">
+        <h2 class="profile-section-title">Datos de la cuenta</h2>
+        <p class="profile-section-sub">Actualiza tu nombre y foto de perfil.</p>
+      </div>
+
+      <div class="profile-section-body">
+        <!-- Avatar -->
+        <div class="profile-avatar-area">
+          <div class="profile-avatar-wrap">
+            @if (preview() || user()?.avatarUrl) {
+              <img class="profile-avatar-img" [src]="preview() ?? user()!.avatarUrl!" alt="avatar" />
+            } @else {
+              <div class="profile-avatar-placeholder">{{ user()?.name | initials }}</div>
+            }
+            <label class="profile-avatar-edit" title="Cambiar foto">
+              📷
+              <input type="file" accept="image/*" class="profile-file-input" (change)="onFileChange($event)" />
+            </label>
+          </div>
+          <div class="profile-avatar-meta">
+            <p class="profile-avatar-hint">JPG, PNG o WebP · máx. 2 MB</p>
+            @if (preview()) {
+              <button class="profile-clear-btn" (click)="clearAvatar()">Quitar nueva foto</button>
+            }
+          </div>
+        </div>
+
+        <!-- Fields -->
+        <div class="form-group">
+          <label class="form-label">Nombre</label>
+          <input class="form-input" type="text" [ngModel]="name()" (ngModelChange)="name.set($event)" maxlength="80" placeholder="Tu nombre" />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Correo electrónico</label>
+          <input class="form-input form-input--readonly" type="email" [value]="user()?.email ?? ''" readonly />
+          <span class="form-hint">El correo no puede modificarse.</span>
+        </div>
+
+        @if (profileMsg()) {
+          <p class="profile-feedback" [class.profile-feedback--ok]="profileMsg()!.ok">{{ profileMsg()!.text }}</p>
+        }
+
+        <div class="profile-actions">
+          <button class="btn btn-primary" [disabled]="savingProfile() || !name().trim()" (click)="saveProfile()">
+            {{ savingProfile() ? 'Guardando…' : 'Guardar cambios' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Cambiar contraseña (solo LOCAL) ────────────── -->
+    @if (isLocal()) {
+      <div class="profile-section">
+        <div class="profile-section-header">
+          <h2 class="profile-section-title">Contraseña</h2>
+          <p class="profile-section-sub">Elige una contraseña segura de al menos 8 caracteres.</p>
+        </div>
+
+        <div class="profile-section-body">
+          <div class="form-group">
+            <label class="form-label">Contraseña actual</label>
+            <input class="form-input" type="password" [ngModel]="currentPassword()" (ngModelChange)="currentPassword.set($event)" placeholder="••••••••" />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Nueva contraseña</label>
+            <input class="form-input" type="password" [ngModel]="newPassword()" (ngModelChange)="newPassword.set($event)" placeholder="••••••••" />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Confirmar nueva contraseña</label>
+            <input class="form-input" type="password" [ngModel]="confirmPassword()" (ngModelChange)="confirmPassword.set($event)" placeholder="••••••••" />
+            @if (passError()) {
+              <span class="form-hint form-hint--error">{{ passError() }}</span>
+            }
+          </div>
+
+          @if (passwordMsg()) {
+            <p class="profile-feedback" [class.profile-feedback--ok]="passwordMsg()!.ok">{{ passwordMsg()!.text }}</p>
+          }
+
+          <div class="profile-actions">
+            <button
+              class="btn btn-primary"
+              [disabled]="savingPassword() || !currentPassword() || !newPassword() || !!passError()"
+              (click)="savePassword()">
+              {{ savingPassword() ? 'Guardando…' : 'Cambiar contraseña' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    }
+
+  </div>
+</div>

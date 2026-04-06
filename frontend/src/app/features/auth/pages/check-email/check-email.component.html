@@ -1,0 +1,22 @@
+<div class="auth-form-wrapper">
+  <div class="check-email-icon">📧</div>
+  <h1 class="auth-title">Revisa tu correo</h1>
+
+  @if (email()) {
+    <p class="auth-subtitle">
+      Enviamos un enlace de verificación a<br />
+      <strong>{{ email() }}</strong>
+    </p>
+  } @else {
+    <p class="auth-subtitle">Enviamos un enlace de verificación a tu correo.</p>
+  }
+
+  <p class="check-email-hint">
+    Haz clic en el enlace del correo para activar tu cuenta.<br />
+    Si no lo ves, revisa tu carpeta de spam.
+  </p>
+
+  <p class="auth-footer">
+    ¿Ya verificaste? <a routerLink="/auth/login">Iniciar sesión</a>
+  </p>
+</div>

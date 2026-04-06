@@ -1,0 +1,32 @@
+import { ITask } from './task.interface';
+import { IComment } from './comment.interface';
+import { INotification } from './notification.interface';
+
+export interface ISocketUser {
+  userId: string;
+  name: string;
+}
+
+export interface ServerToClientEvents {
+  'task:created': (task: ITask) => void;
+  'task:updated': (task: Partial<ITask> & { id: string }) => void;
+  'task:deleted': (taskId: string) => void;
+  'comment:created': (comment: IComment) => void;
+  'member:joined': (data: { userId: string; name: string }) => void;
+  'member:left': (data: { userId: string }) => void;
+  'notification': (notification: INotification) => void;
+  error: (message: string) => void;
+}
+
+export interface ClientToServerEvents {
+  'project:join': (projectId: string) => void;
+  'project:leave': (projectId: string) => void;
+}
+
+export interface InterServerEvents {
+  ping: () => void;
+}
+
+export interface SocketData {
+  user: ISocketUser;
+}

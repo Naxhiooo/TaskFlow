@@ -1,0 +1,220 @@
+<div class="modal-overlay" (click)="close()">
+  <div class="modal modal--large" (click)="$event.stopPropagation()">
+
+    <div class="modal-header">
+      <h2>{{ isEdit ? 'Editar tarea' : 'Nueva tarea' }}</h2>
+      <button class="btn-close" (click)="close()">✕</button>
+    </div>
+
+    @if (error()) {
+      <div class="alert alert-error" style="margin: 0 24px;">
+        <span class="alert-icon">⚠</span> {{ error() }}
+      </div>
+    }
+
+    <form [formGroup]="form" (ngSubmit)="submit()" class="modal-body" novalidate>
+
+      <!-- Título -->
+      <div class="form-group">
+        <label>Título *</label>
+        <input type="text" formControlName="title" placeholder="¿Qué hay que hacer?" />
+        @if (form.get('title')?.invalid && form.get('title')?.touched) {
+          <span class="field-error">El título es obligatorio.</span>
+        }
+      </div>
+
+      <!-- Descripción -->
+      <div class="form-group">
+        <label>Descripción</label>
+        <textarea formControlName="description" rows="3" placeholder="Agrega más detalles..."></textarea>
+      </div>
+
+      <!-- Estado + Prioridad -->
+      <div class="form-row">
+        <div class="form-group">
+          <label>Estado</label>
+          <select formControlName="status">
+            @for (s of statuses; track s) {
+              <option [value]="s">{{ statusLabels[s] }}</option>
+            }
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Prioridad</label>
+          <select formControlName="priority">
+            @for (p of priorities; track p) {
+              <option [value]="p">{{ priorityLabels[p] }}</option>
+            }
+          </select>
+        </div>
+      </div>
+
+      <!-- Asignados -->
+      <div class="form-group">
+        <label>Asignados</label>
+        <div class="assignee-dropdown-wrap" (click)="$event.stopPropagation()">
+
+          <!-- Trigger -->
+          <button type="button" class="assignee-trigger" (click)="toggleAssigneeDropdown($event)">
+            <div class="assignee-trigger-left">
+              @if (selectedMembers().length) {
+                <div class="assignee-stack assignee-stack--sm">
+                  @for (m of selectedMembers().slice(0, 3); track m.userId) {
+                    @if (m.user?.avatarUrl) {
+                      <img class="assignee-avatar assignee-avatar--photo" [src]="m.user!.avatarUrl" [alt]="m.user!.name" />
+                    } @else {
+                      <span class="assignee-avatar">{{ m.user?.name | slice:0:1 }}</span>
+                    }
+                  }
+                  @if (selectedMembers().length > 3) {
+                    <span class="assignee-avatar assignee-avatar--overflow">+{{ selectedMembers().length - 3 }}</span>
+                  }
+                </div>
+              }
+              <span class="assignee-trigger-label">{{ assigneeTriggerLabel }}</span>
+            </div>
+            <span class="assignee-trigger-arrow">{{ assigneeDropdownOpen() ? '▲' : '▼' }}</span>
+          </button>
+
+          <!-- Dropdown -->
+          @if (assigneeDropdownOpen()) {
+            <div class="assignee-dropdown">
+              @if (!members.length) {
+                <div class="assignee-dropdown-empty">Sin miembros en el proyecto.</div>
+              }
+              @for (m of members; track m.userId) {
+                <label class="assignee-dropdown-item">
+                  <input
+                    type="checkbox"
+                    [checked]="isAssigneeSelected(m.userId)"
+                    (change)="toggleAssignee(m.userId)" />
+                  @if (m.user?.avatarUrl) {
+                    <img class="assignee-avatar assignee-avatar--photo" [src]="m.user!.avatarUrl" [alt]="m.user!.name" />
+                  } @else {
+                    <span class="assignee-avatar">{{ m.user?.name | slice:0:1 }}</span>
+                  }
+                  <span class="assignee-dropdown-name">{{ m.user?.name }}</span>
+                </label>
+              }
+            </div>
+          }
+
+        </div>
+      </div>
+
+      <!-- Fecha -->
+      <div class="form-group">
+        <label>Fecha límite</label>
+        <input type="date" formControlName="dueDate" />
+      </div>
+
+      <!-- Etiquetas -->
+      <div class="form-group">
+        <label>Etiquetas</label>
+        <div class="label-selector">
+          @for (label of labelService.labels(); track label.id) {
+            @if (editingLabelId() === label.id) {
+              <!-- Inline edit form -->
+              <div class="label-edit-inline" (click)="$event.stopPropagation()">
+                <input
+                  type="text"
+                  class="label-edit-input"
+                  [value]="editLabelName()"
+                  (input)="editLabelName.set($any($event.target).value)"
+                  (keydown.enter)="saveEditLabel()"
+                  (keydown.escape)="cancelEditLabel()"
+                  maxlength="30" />
+                <div class="label-edit-colors">
+                  @for (color of presetColors; track color) {
+                    <button
+                      type="button"
+                      class="color-swatch color-swatch--xs"
+                      [style.background-color]="color"
+                      [class.color-swatch--active]="editLabelColor() === color"
+                      (click)="editLabelColor.set(color)">
+                    </button>
+                  }
+                </div>
+                <div class="label-edit-actions">
+                  <button type="button" class="btn btn-ghost btn-xs" (click)="cancelEditLabel()">✕</button>
+                  <button type="button" class="btn btn-primary btn-xs" [disabled]="!editLabelName().trim() || savingLabel()" (click)="saveEditLabel()">✓</button>
+                </div>
+              </div>
+            } @else {
+              <div class="label-chip-wrap">
+                <button
+                  type="button"
+                  class="label-chip"
+                  [class.label-chip--selected]="isSelected(label.id)"
+                  [style.background-color]="isSelected(label.id) ? label.color : 'transparent'"
+                  [style.border-color]="label.color"
+                  [style.color]="isSelected(label.id) ? '#fff' : label.color"
+                  (click)="toggleLabel(label.id)">
+                  {{ label.name }}
+                </button>
+                <div class="label-chip-actions">
+                  <button type="button" class="label-action-btn" title="Editar" (click)="startEditLabel(label.id, label.name, label.color, $event)">✎</button>
+                  <button type="button" class="label-action-btn label-action-btn--danger" title="Eliminar" (click)="deleteLabel(label.id, label.name, $event)">✕</button>
+                </div>
+              </div>
+            }
+          }
+          <button type="button" class="label-chip label-chip--add" (click)="showNewLabel.set(!showNewLabel())">
+            + Nueva
+          </button>
+        </div>
+
+        @if (showNewLabel()) {
+          <div class="new-label-form">
+            <input
+              type="text"
+              placeholder="Nombre de etiqueta"
+              [value]="newLabelName()"
+              (input)="newLabelName.set($any($event.target).value)"
+              (keydown.enter)="createLabel()"
+              maxlength="30" />
+            <div class="color-presets">
+              @for (color of presetColors; track color) {
+                <button
+                  type="button"
+                  class="color-swatch"
+                  [style.background-color]="color"
+                  [class.color-swatch--active]="newLabelColor() === color"
+                  (click)="newLabelColor.set(color)">
+                </button>
+              }
+            </div>
+            <div class="new-label-actions">
+              <button type="button" class="btn btn-ghost btn-sm" (click)="showNewLabel.set(false)">Cancelar</button>
+              <button type="button" class="btn btn-primary btn-sm" [disabled]="!newLabelName().trim() || creatingLabel()" (click)="createLabel()">
+                Crear
+              </button>
+            </div>
+          </div>
+        }
+      </div>
+
+      <!-- Comentarios (solo en modo edición) -->
+      @if (isEdit) {
+        <div class="modal-divider"></div>
+        <app-task-comments [projectId]="projectId" [taskId]="task!.id" [members]="members" />
+      }
+
+    </form>
+
+    <div class="modal-footer">
+      @if (isEdit && canDelete) {
+        <button type="button" class="btn btn-danger" (click)="deleteTask()">Eliminar</button>
+      }
+      <div class="modal-footer-actions">
+        <button type="button" class="btn btn-ghost" (click)="close()">Cancelar</button>
+        <button type="button" class="btn btn-primary" [disabled]="loading()" (click)="submit()">
+          @if (loading()) { <span class="spinner"></span> }
+          {{ isEdit ? 'Guardar cambios' : 'Crear tarea' }}
+        </button>
+      </div>
+    </div>
+
+  </div>
+</div>

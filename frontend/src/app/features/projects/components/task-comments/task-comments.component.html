@@ -1,0 +1,92 @@
+<div class="comments-section">
+  <h3 class="comments-title">
+    Comentarios
+    @if (commentService.comments().length) {
+      <span class="comments-count">{{ commentService.comments().length }}</span>
+    }
+  </h3>
+
+  @if (commentService.loading()) {
+    <div class="comments-loading">Cargando comentarios...</div>
+  } @else {
+    <div class="comments-list">
+      @for (comment of commentService.comments(); track comment.id) {
+        <div class="comment">
+          <div class="comment-avatar">{{ comment.author?.name | initials }}</div>
+          <div class="comment-body">
+            <div class="comment-header">
+              <span class="comment-author">{{ comment.author?.name }}</span>
+              <span class="comment-date">{{ comment.createdAt | dateFormat:'relative' }}</span>
+              @if (isOwn(comment) && editingId() !== comment.id) {
+                <button class="btn-icon" (click)="startEdit(comment)" title="Editar">✏️</button>
+                <button class="btn-icon danger" (click)="delete(comment.id)" title="Eliminar">✕</button>
+              }
+            </div>
+            @if (editingId() === comment.id) {
+              <div class="comment-edit">
+                <textarea
+                  class="comment-edit-textarea"
+                  rows="2"
+                  [value]="editContent()"
+                  (input)="editContent.set($any($event.target).value)"
+                  (keydown.escape)="cancelEdit()"
+                  (keydown.control.enter)="saveEdit(comment)"></textarea>
+                <div class="comment-edit-actions">
+                  <button class="btn btn-ghost btn-sm" type="button" (click)="cancelEdit()">Cancelar</button>
+                  <button class="btn btn-primary btn-sm" type="button" [disabled]="saving()" (click)="saveEdit(comment)">
+                    @if (saving()) { <span class="spinner"></span> } @else { Guardar }
+                  </button>
+                </div>
+              </div>
+            } @else {
+              <p class="comment-content">{{ comment.content }}</p>
+            }
+          </div>
+        </div>
+      } @empty {
+        <p class="comments-empty">Sé el primero en comentar.</p>
+      }
+    </div>
+  }
+
+  <form [formGroup]="form" (ngSubmit)="submit()" class="comment-form">
+    <div class="comment-avatar">{{ auth.currentUser()?.name | initials }}</div>
+    <div class="comment-input-wrapper">
+      <div class="mention-wrap">
+        <textarea
+          #contentRef
+          formControlName="content"
+          placeholder="Escribe un comentario... (@nombre para mencionar)"
+          rows="2"
+          (input)="handleInput($event)"
+          (keydown.escape)="closeMention()"
+          (keydown.control.enter)="submit()"></textarea>
+
+        @if (mentionOpen() && mentionMembers().length) {
+          <div class="mention-dropdown">
+            @for (m of mentionMembers(); track m.userId) {
+              <button
+                type="button"
+                class="mention-item"
+                (mousedown)="selectMention(m)">
+                @if (m.user?.avatarUrl) {
+                  <img class="assignee-avatar assignee-avatar--photo" [src]="m.user!.avatarUrl" [alt]="m.user!.name" style="width:22px;height:22px" />
+                } @else {
+                  <span class="assignee-avatar" style="width:22px;height:22px;font-size:10px">{{ m.user?.name | slice:0:1 }}</span>
+                }
+                <span>{{ m.user?.name }}</span>
+              </button>
+            }
+          </div>
+        }
+      </div>
+      <button
+        type="submit"
+        class="btn btn-primary btn-sm"
+        [disabled]="form.invalid || submitting()">
+        @if (submitting()) { <span class="spinner"></span> }
+        @else { Comentar }
+      </button>
+    </div>
+  </form>
+</div>
