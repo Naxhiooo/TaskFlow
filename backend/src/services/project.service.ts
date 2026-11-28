@@ -9,13 +9,22 @@ import { AppError } from '../middlewares/error.middleware';
 import { generateSlug } from '../utils/slug.utils';
 import { ICreateProjectDto, IUpdateProjectDto, IInviteMemberDto } from '../interfaces/project.interface';
 
+// Invitations grant MEMBER or ADMIN, never OWNER. Older invitations could still carry OWNER (the role
+// used to be taken from the request as is): those join as MEMBER.
+const grantedRole = (role: Role): Role => (role === Role.OWNER ? Role.MEMBER : role);
+
 export const projectService = {
   getByUser: (userId: string) =>
     projectRepository.findByUserId(userId),
 
-  getById: async (id: string) => {
+  /** With `requesterId`, pending invitations (the invitees' addresses) are only shown to ADMIN/OWNER. */
+  getById: async (id: string, requesterId?: string) => {
     const project = await projectRepository.findById(id);
     if (!project) throw new AppError('Project not found', 404);
+    if (requesterId !== undefined) {
+      const role = project.members.find((m) => m.userId === requesterId)?.role;
+      if (role !== Role.OWNER && role !== Role.ADMIN) return { ...project, invitations: [] };
+    }
     return project;
   },
 
@@ -53,6 +62,15 @@ export const projectService = {
   },
 
   inviteMember: async (projectId: string, inviterId: string, dto: IInviteMemberDto) => {
+    const role = dto.role ?? Role.MEMBER;
+    if (role !== Role.MEMBER && role !== Role.ADMIN) throw new AppError('Solo se puede invitar como MEMBER o ADMIN.', 400);
+    if (role === Role.ADMIN) {
+      const inviterMembership = await projectRepository.findMember(projectId, inviterId);
+      if (inviterMembership?.role !== Role.OWNER) {
+        throw new AppError('Solo el dueño del proyecto puede invitar administradores.', 403);
+      }
+    }
+
     const user = await userRepository.findByEmail(dto.email);
     if (!user) throw new AppError('No existe ningún usuario con ese correo.', 404);
 
@@ -65,24 +83,27 @@ export const projectService = {
     const project  = await projectRepository.findById(projectId);
     const inviter  = await userRepository.findById(inviterId);
 
-    const invitation = await invitationRepository.create(projectId, dto.email, dto.role ?? Role.MEMBER);
+    const invitation = await invitationRepository.create(projectId, dto.email, role);
     await emailService.sendInvitationEmail(dto.email, inviter!.name, project!.name, invitation.token);
 
     await notificationService.send({
       userId: user.id, type: 'project.invited',
       title: `Invitación a "${project!.name}"`,
-      body:  `${inviter!.name} te invitó como ${dto.role ?? Role.MEMBER}`,
+      body:  `${inviter!.name} te invitó como ${role}`,
       projectId,
-      metadata: { invitationId: invitation.id, projectName: project!.name, role: dto.role ?? Role.MEMBER },
+      metadata: { invitationId: invitation.id, projectName: project!.name, role },
     });
 
+    // The invitee is identified by entityId; their address stays out of the feed every member can read.
     await activityRepository.create({
       action: 'member.invited', projectId,
       userId: inviterId, entityId: user.id, entityType: 'member',
-      metadata: { email: dto.email, role: dto.role },
+      metadata: { role },
     });
 
-    return invitation;
+    // The token stays in the invitee's email: it is the secret of the invitation link.
+    const { token: _token, ...publicInvitation } = invitation;
+    return publicInvitation;
   },
 
   acceptInvitation: async (token: string, userId: string) => {
@@ -99,7 +120,7 @@ export const projectService = {
       return { projectId: invitation.projectId };
     }
 
-    await projectRepository.addMember(invitation.projectId, userId, invitation.role);
+    await projectRepository.addMember(invitation.projectId, userId, grantedRole(invitation.role));
     await invitationRepository.updateStatus(invitation.id, 'ACCEPTED');
     await activityRepository.create({
       action: 'member.joined', projectId: invitation.projectId,
@@ -151,7 +172,7 @@ export const projectService = {
       return { projectId: invitation.projectId };
     }
 
-    await projectRepository.addMember(invitation.projectId, userId, invitation.role);
+    await projectRepository.addMember(invitation.projectId, userId, grantedRole(invitation.role));
     await invitationRepository.updateStatus(invitation.id, 'ACCEPTED');
     await activityRepository.create({
       action: 'member.joined', projectId: invitation.projectId,
@@ -193,7 +214,10 @@ export const projectService = {
     if (!member) throw new AppError('Member not found', 404);
     if (member.role === Role.OWNER) throw new AppError('Cannot remove project owner', 400);
 
-    await projectRepository.removeMember(projectId, userId);
+    const user = await userRepository.findById(userId);
+    if (!user) throw new AppError('Member not found', 404);
+
+    await projectRepository.removeMember(projectId, userId, user.email);
     await activityRepository.create({
       action: 'member.removed', projectId,
       userId: removerId, entityId: userId, entityType: 'member', metadata: {},

@@ -1,4 +1,4 @@
-import { authService } from '../services/auth.service';
+import { authService, OAUTH_UNVERIFIED_EMAIL } from '../services/auth.service';
 import { userRepository } from '../repositories/user.repository';
 import { verificationRepository } from '../repositories/verification.repository';
 import { emailService } from '../services/email.service';
@@ -23,6 +23,7 @@ const mockUser = {
   passwordHash: 'hashed-password',
   emailVerified: true,
   avatarUrl: null,
+  provider: 'LOCAL',
   createdAt: new Date(),
 };
 
@@ -92,8 +93,176 @@ describe('authService.login', () => {
     const result = await authService.login({ email: mockUser.email, password: 'Demo1234!' });
 
     expect(result.user.email).toBe(mockUser.email);
+    expect(result.user.provider).toBe('LOCAL');
+    expect(result.user).not.toHaveProperty('passwordHash');
     expect(result.tokens.accessToken).toBe('mock-access-token');
     expect(result.tokens.refreshToken).toBe('mock-refresh-token');
     expect(userRepository.saveRefreshToken).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('authService.register — accounts that were never verified', () => {
+  // Someone registered this address first and chose its password; the owner of the inbox never confirmed.
+  const pending = { ...mockUser, id: 'user-9', name: 'Quien registró primero', passwordHash: 'hash-del-primero', emailVerified: false };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (userRepository.findByEmail as jest.Mock).mockResolvedValue(pending);
+    (hashPassword as jest.Mock).mockResolvedValue('hash-nuevo');
+    (verificationRepository.create as jest.Mock).mockResolvedValue({ token: 'nuevo-token' });
+    (emailService.sendVerificationEmail as jest.Mock).mockResolvedValue(undefined);
+  });
+
+  it('asks to wait when a link was sent to that address a moment ago, and sends nothing', async () => {
+    (verificationRepository.findLatestByUserId as jest.Mock).mockResolvedValue({ createdAt: new Date() });
+
+    await expect(authService.register({ name: 'Otra vez', email: pending.email, password: 'Propia1234' }))
+      .rejects.toMatchObject({ statusCode: 429 });
+    expect(userRepository.replacePendingRegistration).not.toHaveBeenCalled();
+    expect(emailService.sendVerificationEmail).not.toHaveBeenCalled();
+  });
+
+  it('replaces the name and password of the pending account and voids the earlier links', async () => {
+    (verificationRepository.findLatestByUserId as jest.Mock).mockResolvedValue({ createdAt: new Date(Date.now() - 3 * 60_000) });
+    (userRepository.replacePendingRegistration as jest.Mock).mockResolvedValue({ count: 1 });
+
+    await authService.register({ name: 'Dueña real', email: pending.email, password: 'Propia1234' });
+
+    expect(userRepository.replacePendingRegistration).toHaveBeenCalledWith('user-9', { name: 'Dueña real', passwordHash: 'hash-nuevo' });
+    expect(userRepository.create).not.toHaveBeenCalled();
+    expect(verificationRepository.deleteByUserId).toHaveBeenCalledWith('user-9');
+    expect(verificationRepository.create).toHaveBeenCalledWith('user-9');
+    expect(emailService.sendVerificationEmail).toHaveBeenCalledWith(pending.email, 'Dueña real', 'nuevo-token');
+  });
+
+  it('answers 409 if the account was verified in the meantime', async () => {
+    (userRepository.replacePendingRegistration as jest.Mock).mockResolvedValue({ count: 0 });
+
+    await expect(authService.register({ name: 'X', email: pending.email, password: 'Propia1234' }))
+      .rejects.toThrow(new AppError('Email already in use', 409));
+    expect(emailService.sendVerificationEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe('authService.verifyEmail', () => {
+  const record = {
+    userId: 'user-9',
+    expiresAt: new Date(Date.now() + 60_000),
+    user: { ...mockUser, id: 'user-9', emailVerified: false },
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (verificationRepository.findByToken as jest.Mock).mockResolvedValue(record);
+    (verificationRepository.activate as jest.Mock).mockResolvedValue(true);
+    (userRepository.findPublicById as jest.Mock).mockResolvedValue({
+      id: 'user-9', name: 'Alex Demo', email: mockUser.email, avatarUrl: null, provider: 'LOCAL', createdAt: new Date(),
+    });
+    (userRepository.saveRefreshToken as jest.Mock).mockResolvedValue(undefined);
+  });
+
+  it('needs the password chosen at registration, not just the link', async () => {
+    (comparePassword as jest.Mock).mockResolvedValue(false);
+
+    await expect(authService.verifyEmail('token', 'otra-clave'))
+      .rejects.toThrow(new AppError('La contraseña no coincide con la de este registro.', 400));
+    expect(comparePassword).toHaveBeenCalledWith('otra-clave', 'hashed-password');
+    expect(verificationRepository.activate).not.toHaveBeenCalled();
+  });
+
+  it('verifies the account and signs in with the right password', async () => {
+    (comparePassword as jest.Mock).mockResolvedValue(true);
+
+    const result = await authService.verifyEmail('token', 'Demo1234!');
+
+    // Only if the link and the checked password are still the account's (compare-and-set).
+    expect(verificationRepository.activate).toHaveBeenCalledWith('user-9', 'token', 'hashed-password');
+    expect(result.user.provider).toBe('LOCAL');
+    expect(result.tokens.accessToken).toBe('mock-access-token');
+  });
+
+  it('does not sign in when a registration replaced the password while it was being checked', async () => {
+    (comparePassword as jest.Mock).mockResolvedValue(true);
+    (verificationRepository.activate as jest.Mock).mockResolvedValue(false);
+
+    await expect(authService.verifyEmail('token', 'Demo1234!')).rejects.toMatchObject({ statusCode: 400 });
+    expect(userRepository.saveRefreshToken).not.toHaveBeenCalled();
+  });
+
+  it('rejects an expired link before looking at the password', async () => {
+    (verificationRepository.findByToken as jest.Mock).mockResolvedValue({ ...record, expiresAt: new Date(Date.now() - 1000) });
+
+    await expect(authService.verifyEmail('token', 'Demo1234!')).rejects.toThrow(AppError);
+    expect(comparePassword).not.toHaveBeenCalled();
+  });
+});
+
+describe('authService.oauthLogin', () => {
+  const google = {
+    provider: 'GOOGLE' as const, providerId: 'g-123', email: mockUser.email, emailVerified: true, name: 'Alex', avatarUrl: null,
+  };
+  const linked = { ...mockUser, provider: 'GOOGLE' };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (userRepository.findByProviderId as jest.Mock).mockResolvedValue(null);
+    (userRepository.linkOAuthProvider as jest.Mock).mockResolvedValue(linked);
+    (userRepository.createOAuth as jest.Mock).mockResolvedValue(linked);
+    (userRepository.saveRefreshToken as jest.Mock).mockResolvedValue(undefined);
+  });
+
+  it('refuses to link or create an account through an address the provider has not verified', async () => {
+    await expect(authService.oauthLogin({ ...google, emailVerified: false }))
+      .rejects.toThrow(new AppError(OAUTH_UNVERIFIED_EMAIL, 403));
+    expect(userRepository.findByEmail).not.toHaveBeenCalled();
+    expect(userRepository.linkOAuthProvider).not.toHaveBeenCalled();
+    expect(userRepository.createOAuth).not.toHaveBeenCalled();
+  });
+
+  it('still signs in an account already linked to this provider, without ending its other sessions', async () => {
+    (userRepository.findByProviderId as jest.Mock).mockResolvedValue(linked);
+
+    const result = await authService.oauthLogin({ ...google, emailVerified: false });
+
+    expect(result.user.id).toBe(linked.id);
+    expect(userRepository.deleteAllRefreshTokens).not.toHaveBeenCalled();
+  });
+
+  it('drops the password and name of an unverified local account it adopts, and its pending links', async () => {
+    (userRepository.findByEmail as jest.Mock).mockResolvedValue({ ...mockUser, emailVerified: false });
+
+    await authService.oauthLogin(google);
+
+    expect(userRepository.linkOAuthProvider)
+      .toHaveBeenCalledWith(mockUser.id, 'GOOGLE', 'g-123', null, { dropPassword: true, name: 'Alex' });
+    expect(verificationRepository.deleteByUserId).toHaveBeenCalledWith(mockUser.id);
+  });
+
+  it('keeps the password of a verified local account it links, but ends its other sessions', async () => {
+    (userRepository.findByEmail as jest.Mock).mockResolvedValue(mockUser);
+
+    await authService.oauthLogin(google);
+
+    expect(userRepository.linkOAuthProvider).toHaveBeenCalledWith(mockUser.id, 'GOOGLE', 'g-123', null, {});
+    expect(userRepository.deleteAllRefreshTokens).toHaveBeenCalledWith(mockUser.id);
+    expect(verificationRepository.deleteByUserId).not.toHaveBeenCalled();
+  });
+
+  it('creates an account when no one has that address', async () => {
+    (userRepository.findByEmail as jest.Mock).mockResolvedValue(null);
+
+    await authService.oauthLogin(google);
+
+    expect(userRepository.createOAuth).toHaveBeenCalled();
+  });
+});
+
+describe('authService.getMe', () => {
+  it('returns only the public fields', async () => {
+    const publicUser = { id: 'user-1', name: 'Alex', email: mockUser.email, avatarUrl: null, provider: 'LOCAL', createdAt: new Date() };
+    (userRepository.findPublicById as jest.Mock).mockResolvedValue(publicUser);
+
+    await expect(authService.getMe('user-1')).resolves.toEqual(publicUser);
+    expect(userRepository.findById).not.toHaveBeenCalled();
   });
 });

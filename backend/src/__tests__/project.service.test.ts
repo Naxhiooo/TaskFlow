@@ -1,6 +1,10 @@
+import { Role } from '@prisma/client';
 import { projectService } from '../services/project.service';
 import { projectRepository } from '../repositories/project.repository';
 import { activityRepository } from '../repositories/activity.repository';
+import { userRepository } from '../repositories/user.repository';
+import { invitationRepository } from '../repositories/invitation.repository';
+import { AppError } from '../middlewares/error.middleware';
 
 // ── Mocks ──────────────────────────────────────────────────────────────
 jest.mock('../repositories/project.repository');
@@ -62,5 +66,108 @@ describe('projectService.update', () => {
     await projectService.update(PROJECT, 'user-1', { description: null });
 
     expect(projectRepository.update).toHaveBeenCalledWith(PROJECT, { description: null });
+  });
+});
+
+describe('projectService.inviteMember', () => {
+  const OWNER_ID = 'owner-1';
+  const ADMIN_ID = 'admin-1';
+  const invitee  = { id: 'user-7', email: 'nueva@test.dev', name: 'Nueva' };
+  const roleOf: Record<string, Role> = { [OWNER_ID]: Role.OWNER, [ADMIN_ID]: Role.ADMIN };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (projectRepository.findMember as jest.Mock).mockImplementation(async (_projectId: string, userId: string) =>
+      (roleOf[userId] ? { userId, role: roleOf[userId] } : null));
+    (userRepository.findByEmail as jest.Mock).mockResolvedValue(invitee);
+    (userRepository.findById as jest.Mock).mockResolvedValue({ id: OWNER_ID, name: 'Dueña' });
+    (invitationRepository.findPendingByEmail as jest.Mock).mockResolvedValue(null);
+    (projectRepository.findById as jest.Mock).mockResolvedValue({ id: PROJECT, name: 'Web', members: [] });
+    (invitationRepository.create as jest.Mock).mockImplementation(async (projectId: string, email: string, role: Role) => ({
+      id: 'inv-1', token: 'secreto', projectId, email, role, status: 'PENDING', expiresAt: new Date(), createdAt: new Date(),
+    }));
+  });
+
+  it('never invites as OWNER', async () => {
+    await expect(projectService.inviteMember(PROJECT, OWNER_ID, { email: invitee.email, role: Role.OWNER }))
+      .rejects.toThrow(new AppError('Solo se puede invitar como MEMBER o ADMIN.', 400));
+    expect(invitationRepository.create).not.toHaveBeenCalled();
+  });
+
+  it('lets only the owner invite an ADMIN', async () => {
+    await expect(projectService.inviteMember(PROJECT, ADMIN_ID, { email: invitee.email, role: Role.ADMIN }))
+      .rejects.toThrow(new AppError('Solo el dueño del proyecto puede invitar administradores.', 403));
+    expect(invitationRepository.create).not.toHaveBeenCalled();
+
+    await projectService.inviteMember(PROJECT, OWNER_ID, { email: invitee.email, role: Role.ADMIN });
+    expect(invitationRepository.create).toHaveBeenCalledWith(PROJECT, invitee.email, Role.ADMIN);
+  });
+
+  it('invites as MEMBER by default and does not return the token', async () => {
+    const result = await projectService.inviteMember(PROJECT, ADMIN_ID, { email: invitee.email });
+
+    expect(invitationRepository.create).toHaveBeenCalledWith(PROJECT, invitee.email, Role.MEMBER);
+    expect(result).not.toHaveProperty('token');
+    expect(result).toEqual(expect.objectContaining({ id: 'inv-1', email: invitee.email, role: Role.MEMBER }));
+  });
+
+  it('keeps the invitee address out of the activity feed', async () => {
+    await projectService.inviteMember(PROJECT, ADMIN_ID, { email: invitee.email });
+
+    expect(activityRepository.create).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'member.invited', entityId: invitee.id, metadata: { role: Role.MEMBER },
+    }));
+  });
+});
+
+describe('projectService.getById', () => {
+  const project = {
+    id: PROJECT, name: 'Web',
+    members: [
+      { userId: 'owner-1', role: Role.OWNER }, { userId: 'admin-1', role: Role.ADMIN }, { userId: 'member-1', role: Role.MEMBER },
+    ],
+    invitations: [{ id: 'inv-1', email: 'nueva@test.dev', role: Role.MEMBER }],
+  };
+
+  beforeEach(() => (projectRepository.findById as jest.Mock).mockResolvedValue(project));
+
+  it('hides pending invitations from a MEMBER', async () => {
+    const result = await projectService.getById(PROJECT, 'member-1');
+
+    expect(result.invitations).toEqual([]);
+    expect(result.members).toHaveLength(3);
+  });
+
+  it.each(['owner-1', 'admin-1'])('shows them to whoever manages members (%s)', async (userId) => {
+    const result = await projectService.getById(PROJECT, userId);
+
+    expect(result.invitations).toHaveLength(1);
+  });
+});
+
+describe('projectService.acceptInvitationById', () => {
+  it('joins as MEMBER when an older invitation still says OWNER', async () => {
+    (invitationRepository.findById as jest.Mock).mockResolvedValue({
+      id: 'inv-1', status: 'PENDING', expiresAt: new Date(Date.now() + 60_000),
+      email: 'nueva@test.dev', projectId: PROJECT, role: Role.OWNER,
+    });
+    (userRepository.findById as jest.Mock).mockResolvedValue({ id: 'user-7', email: 'nueva@test.dev', name: 'Nueva' });
+    (projectRepository.findMember as jest.Mock).mockResolvedValue(null);
+    (projectRepository.findById as jest.Mock).mockResolvedValue({ id: PROJECT, name: 'Web', members: [] });
+
+    await projectService.acceptInvitationById('inv-1', 'user-7');
+
+    expect(projectRepository.addMember).toHaveBeenCalledWith(PROJECT, 'user-7', Role.MEMBER);
+  });
+});
+
+describe('projectService.removeMember', () => {
+  it('removes the membership through the repository, with the address of their pending invitations', async () => {
+    (projectRepository.findMember as jest.Mock).mockResolvedValue({ userId: 'member-1', role: Role.MEMBER });
+    (userRepository.findById as jest.Mock).mockResolvedValue({ id: 'member-1', email: 'ex@test.dev' });
+
+    await projectService.removeMember(PROJECT, 'owner-1', 'member-1');
+
+    expect(projectRepository.removeMember).toHaveBeenCalledWith(PROJECT, 'member-1', 'ex@test.dev');
   });
 });

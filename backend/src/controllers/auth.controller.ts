@@ -33,7 +33,7 @@ export const authController = {
 
   verifyEmail: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const result = await authService.verifyEmail(req.body.token);
+      const result = await authService.verifyEmail(req.body.token, req.body.password);
       sendSuccess(res, result, 'Email verified successfully');
     } catch (err) { next(err); }
   },

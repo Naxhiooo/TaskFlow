@@ -29,4 +29,6 @@ export interface InterServerEvents {
 
 export interface SocketData {
   user: ISocketUser;
+  /** `exp` of the access token used at the handshake (seconds since the epoch). */
+  tokenExp?: number;
 }

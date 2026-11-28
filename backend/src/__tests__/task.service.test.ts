@@ -1,6 +1,7 @@
 import { taskService } from '../services/task.service';
 import { taskRepository } from '../repositories/task.repository';
 import { labelRepository } from '../repositories/label.repository';
+import { projectRepository } from '../repositories/project.repository';
 import { activityRepository } from '../repositories/activity.repository';
 import { notificationService } from '../services/notification.service';
 import { userRepository } from '../repositories/user.repository';
@@ -9,6 +10,7 @@ import { AppError } from '../middlewares/error.middleware';
 // ── Mocks ──────────────────────────────────────────────────────────────
 jest.mock('../repositories/task.repository');
 jest.mock('../repositories/label.repository');
+jest.mock('../repositories/project.repository');
 jest.mock('../repositories/activity.repository');
 jest.mock('../services/notification.service');
 jest.mock('../repositories/user.repository');
@@ -31,6 +33,20 @@ const mockTask = {
 };
 
 const mockActor = { id: 'user-1', name: 'Alex Demo', email: 'alex@test.com', avatarUrl: null, createdAt: new Date() };
+
+// Assignee IDs are UUIDs, as in the database: anything else is dropped.
+const CREATOR  = '00000000-0000-4000-8000-000000000001';
+const MEMBER_2 = '00000000-0000-4000-8000-000000000002';
+const MEMBER_3 = '00000000-0000-4000-8000-000000000003';
+const OUTSIDER = '00000000-0000-4000-8000-000000000009';
+
+/** Sets who is a member of the project, as projectRepository.filterMemberIds reports it. */
+const withMembers = (...members: string[]) =>
+  (projectRepository.filterMemberIds as jest.Mock).mockImplementation(
+    async (_projectId: string, ids: string[]) => ids.filter((id) => members.includes(id)),
+  );
+
+const notifiedUsers = () => (notificationService.send as jest.Mock).mock.calls.map((c) => c[0].userId);
 
 // ── Tests ──────────────────────────────────────────────────────────────
 describe('taskService.getById', () => {
@@ -56,7 +72,10 @@ describe('taskService.getById', () => {
 });
 
 describe('taskService.create', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    withMembers(CREATOR, MEMBER_2, MEMBER_3);
+  });
 
   it('creates task and logs activity', async () => {
     (taskRepository.create as jest.Mock).mockResolvedValue(mockTask);
@@ -69,28 +88,47 @@ describe('taskService.create', () => {
   });
 
   it('sends assignment notification to new assignees (excluding creator)', async () => {
-    const taskWithAssignee = { ...mockTask, assignees: [{ userId: 'user-2' }] };
+    const taskWithAssignee = { ...mockTask, assignees: [{ userId: MEMBER_2 }] };
     (taskRepository.create as jest.Mock).mockResolvedValue(taskWithAssignee);
     (activityRepository.create as jest.Mock).mockResolvedValue(undefined);
     (userRepository.findById as jest.Mock).mockResolvedValue(mockActor);
     (notificationService.send as jest.Mock).mockResolvedValue(undefined);
 
-    await taskService.create('proj-1', 'user-1', { title: 'Fix login bug', assigneeIds: ['user-2'] });
+    await taskService.create('proj-1', CREATOR, { title: 'Fix login bug', assigneeIds: [MEMBER_2] });
 
     expect(notificationService.send).toHaveBeenCalledWith(expect.objectContaining({
-      userId: 'user-2',
+      userId: MEMBER_2,
       type: 'task.assigned',
     }));
   });
 
   it('does NOT notify the creator when they assign themselves', async () => {
-    const taskSelfAssigned = { ...mockTask, assignees: [{ userId: 'user-1' }] };
+    const taskSelfAssigned = { ...mockTask, assignees: [{ userId: CREATOR }] };
     (taskRepository.create as jest.Mock).mockResolvedValue(taskSelfAssigned);
     (activityRepository.create as jest.Mock).mockResolvedValue(undefined);
 
-    await taskService.create('proj-1', 'user-1', { title: 'Self task', assigneeIds: ['user-1'] });
+    await taskService.create('proj-1', CREATOR, { title: 'Self task', assigneeIds: [CREATOR] });
 
+    expect(taskRepository.create).toHaveBeenCalledWith('proj-1', CREATOR, expect.objectContaining({ assigneeIds: [CREATOR] }));
     expect(notificationService.send).not.toHaveBeenCalled();
+  });
+
+  it('drops assignees who are not members of the project', async () => {
+    (taskRepository.create as jest.Mock).mockResolvedValue(mockTask);
+    (activityRepository.create as jest.Mock).mockResolvedValue(undefined);
+    (userRepository.findById as jest.Mock).mockResolvedValue(mockActor);
+    (notificationService.send as jest.Mock).mockResolvedValue(undefined);
+
+    await taskService.create('proj-1', CREATOR, { title: 'x', assigneeIds: [MEMBER_2, OUTSIDER, 'no-es-un-uuid'] });
+
+    expect(taskRepository.create).toHaveBeenCalledWith('proj-1', CREATOR, expect.objectContaining({ assigneeIds: [MEMBER_2] }));
+    expect(notifiedUsers()).toEqual([MEMBER_2]);
+  });
+
+  it('rejects assigneeIds that is not a list', async () => {
+    await expect(taskService.create('proj-1', CREATOR, { title: 'x', assigneeIds: 'x' as never }))
+      .rejects.toThrow(new AppError('assigneeIds must be a list of user IDs', 400));
+    expect(taskRepository.create).not.toHaveBeenCalled();
   });
 });
 
@@ -143,6 +181,7 @@ describe('taskService.update — change detection', () => {
     (taskRepository.update as jest.Mock).mockResolvedValue({ ...mockTask, ...existing });
     (activityRepository.create as jest.Mock).mockResolvedValue(undefined);
     (userRepository.findById as jest.Mock).mockResolvedValue(mockActor);
+    withMembers(CREATOR, MEMBER_2, MEMBER_3);
   };
 
   it('logs activity with action task.status_changed when status changes', async () => {
@@ -195,13 +234,24 @@ describe('taskService.update — change detection', () => {
   });
 
   it('notifies newly added assignees only', async () => {
-    setup({ assignees: [{ userId: 'user-2' }] as never[] });
+    setup({ assignees: [{ userId: MEMBER_2 }] as never[] });
     (notificationService.send as jest.Mock).mockResolvedValue(undefined);
 
-    await taskService.update('task-1', 'user-1', 'proj-1', { assigneeIds: ['user-2', 'user-3'] });
+    await taskService.update('task-1', 'user-1', 'proj-1', { assigneeIds: [MEMBER_2, MEMBER_3] });
 
     expect(notificationService.send).toHaveBeenCalledTimes(1);
-    expect(notificationService.send).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-3' }));
+    expect(notificationService.send).toHaveBeenCalledWith(expect.objectContaining({ userId: MEMBER_3 }));
+  });
+
+  it('drops assignees who are no longer members when the task is saved', async () => {
+    // OUTSIDER was assigned while still a member; the modal sends back every current assignee.
+    setup({ assignees: [{ userId: OUTSIDER }] as never[] });
+    (notificationService.send as jest.Mock).mockResolvedValue(undefined);
+
+    await taskService.update('task-1', 'user-1', 'proj-1', { assigneeIds: [OUTSIDER, MEMBER_2] });
+
+    expect(taskRepository.update).toHaveBeenCalledWith('task-1', 'proj-1', expect.objectContaining({ assigneeIds: [MEMBER_2] }));
+    expect(notifiedUsers()).toEqual([MEMBER_2]);
   });
 
   it('reads and writes the task through its project', async () => {

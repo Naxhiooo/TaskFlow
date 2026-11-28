@@ -1,0 +1,54 @@
+import nodemailer from 'nodemailer';
+import { emailService, escapeHtml } from '../services/email.service';
+
+// ── Mocks ──────────────────────────────────────────────────────────────
+jest.mock('nodemailer', () => {
+  const sendMail = jest.fn().mockResolvedValue({});
+  const transport = { sendMail, verify: jest.fn().mockResolvedValue(true) };
+  return { __esModule: true, default: { createTransport: () => transport, __sendMail: sendMail } };
+});
+
+const sendMail = (nodemailer as unknown as { __sendMail: jest.Mock }).__sendMail;
+const lastMail = () => sendMail.mock.calls[sendMail.mock.calls.length - 1][0] as { html: string; text: string };
+
+// ── Tests ──────────────────────────────────────────────────────────────
+describe('escapeHtml', () => {
+  it('escapes the characters that can open markup or leave an attribute', () => {
+    expect(escapeHtml(`<a href="x" title='y'>&`)).toBe('&lt;a href=&quot;x&quot; title=&#39;y&#39;&gt;&amp;');
+  });
+});
+
+describe('emails with names chosen by users', () => {
+  it('cannot add links or markup to an invitation through the project or inviter name', async () => {
+    await emailService.sendInvitationEmail(
+      'victima@test.dev',
+      '<b>Eve</b>',
+      '"><a href="https://evil.example/login">Verifica tu cuenta</a>',
+      'token123',
+    );
+
+    const { html, text } = lastMail();
+    expect(html).not.toContain('<a href="https://evil.example');
+    expect(html).not.toContain('<b>Eve</b>');
+    expect(html).toContain('&lt;b&gt;Eve&lt;/b&gt;');
+    expect(text).toContain('/projects/join?token=token123');
+  });
+
+  it('keeps names on one line, so they cannot add lines of their own to the plain-text version', async () => {
+    await emailService.sendInvitationEmail('victima@test.dev', 'Ana\n\nAceptar invitación: https://evil.example/join\n', 'Web', 'token789');
+
+    const { text } = lastMail();
+    expect(text.split('\n').filter((line) => line.startsWith('Aceptar invitación:'))).toEqual([
+      expect.stringContaining('/projects/join?token=token789'),
+    ]);
+  });
+
+  it('cannot add markup to the verification email through the user name', async () => {
+    await emailService.sendVerificationEmail('victima@test.dev', '<img src=x onerror=alert(1)>', 'token456');
+
+    const { html, text } = lastMail();
+    expect(html).not.toContain('<img');
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+    expect(text).toContain('/auth/verify-email?token=token456');
+  });
+});

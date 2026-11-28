@@ -2,9 +2,10 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { body } from 'express-validator';
 import passport from '../config/passport.config';
 import { authController } from '../controllers/auth.controller';
-import { validateRequest } from '../middlewares/validation.middleware';
-import { authRateLimit } from '../middlewares/rate-limit.middleware';
+import { NO_CONTROL_CHARS, validateRequest } from '../middlewares/validation.middleware';
+import { authRateLimit, verifyEmailRateLimit } from '../middlewares/rate-limit.middleware';
 import { authenticate } from '../middlewares/auth.middleware';
+import { AppError } from '../middlewares/error.middleware';
 import { env } from '../config/env.config';
 
 const router = Router();
@@ -13,7 +14,9 @@ router.post(
   '/register',
   authRateLimit,
   [
-    body('name').trim().notEmpty().withMessage('Name is required'),
+    body('name').trim().notEmpty().withMessage('Name is required')
+      .isLength({ max: 100 }).withMessage('Name must be 100 characters or fewer')
+      .matches(NO_CONTROL_CHARS).withMessage('Name cannot contain line breaks'),
     body('email').trim().toLowerCase().isEmail().withMessage('Valid email required'),
     body('password').isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
   ],
@@ -41,9 +44,14 @@ router.post(
 
 router.post('/logout', authController.logout);
 
+// Verifying needs the password chosen at registration as well as the link (see authService.verifyEmail).
 router.post(
   '/verify-email',
-  [body('token').notEmpty().withMessage('Token is required')],
+  verifyEmailRateLimit,
+  [
+    body('token').isString().notEmpty().withMessage('Token is required'),
+    body('password').isString().notEmpty().withMessage('Password is required'),
+  ],
   validateRequest,
   authController.verifyEmail,
 );
@@ -51,14 +59,18 @@ router.post(
 router.get('/me', authenticate, authController.me);
 
 // ── OAuth callback handler ────────────────────────────
-const oauthCallback = (req: Request, res: Response) => {
+// The tokens go in the URL fragment, not the query string: browsers never send the fragment to a
+// server, so the tokens stay out of server logs and Referer headers. The SPA removes it from the
+// address bar and from history as soon as it reads it, and swaps the refresh token for a new one.
+export const oauthCallback = (req: Request, res: Response) => {
   const { accessToken, refreshToken } = req.user!.tokens;
-  const url = `${env.cors.frontendUrl}/auth/callback?accessToken=${accessToken}&refreshToken=${refreshToken}`;
-  res.redirect(url);
+  const fragment = new URLSearchParams({ accessToken, refreshToken }).toString();
+  res.redirect(`${env.cors.frontendUrl}/auth/callback#${fragment}`);
 };
 
-const oauthError = (_err: Error, _req: Request, res: Response, _next: NextFunction) => {
-  res.redirect(`${env.cors.frontendUrl}/auth/callback?error=oauth_failed`);
+export const oauthError = (err: Error, _req: Request, res: Response, _next: NextFunction) => {
+  const reason = err instanceof AppError && err.statusCode === 403 ? 'unverified_email' : 'oauth_failed';
+  res.redirect(`${env.cors.frontendUrl}/auth/callback#error=${reason}`);
 };
 
 // ── Google ────────────────────────────────────────────

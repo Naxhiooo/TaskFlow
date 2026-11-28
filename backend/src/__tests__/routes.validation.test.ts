@@ -1,0 +1,225 @@
+/**
+ * Validation and wiring of the auth, user and project routes (real routers and middlewares, controllers
+ * mocked), the OAuth redirect handlers, and the upload middlewares.
+ */
+import http from 'http';
+import os from 'os';
+import path from 'path';
+import { promises as fs } from 'fs';
+import { AddressInfo } from 'net';
+import express, { NextFunction, Request, Response } from 'express';
+import { prisma } from '../config/database.config';
+import { authController } from '../controllers/auth.controller';
+import { userController } from '../controllers/user.controller';
+import { projectController } from '../controllers/project.controller';
+import authRoutes, { oauthCallback, oauthError } from '../routes/auth.routes';
+import userRoutes from '../routes/user.routes';
+import projectRoutes from '../routes/project.routes';
+import { avatarUpload, serveUploads } from '../config/upload.config';
+import { AppError } from '../middlewares/error.middleware';
+
+// ── Mocks ──────────────────────────────────────────────────────────────
+type MockReq = { body: unknown };
+type MockRes = { status: (code: number) => { json: (body: unknown) => void } };
+
+jest.mock('../config/database.config', () => ({ prisma: { projectMember: { findUnique: jest.fn() } } }));
+
+jest.mock('../config/passport.config', () => ({
+  __esModule: true,
+  default: { authenticate: () => (_req: unknown, _res: unknown, next: () => void) => next() },
+}));
+
+jest.mock('../middlewares/auth.middleware', () => ({
+  authenticate: (req: { auth?: unknown }, _res: unknown, next: () => void) => {
+    req.auth = { sub: '66666666-6666-4666-8666-666666666666', email: 'user@test.dev' };
+    next();
+  },
+}));
+
+jest.mock('../controllers/auth.controller', () => {
+  const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
+  return { authController: { register: ok(), login: ok(), refresh: ok(), logout: ok(), verifyEmail: ok(), me: ok() } };
+});
+jest.mock('../controllers/user.controller', () => {
+  const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
+  return { userController: { getMe: ok(), updateMe: ok(), changePassword: ok() } };
+});
+jest.mock('../controllers/project.controller', () => {
+  const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
+  return {
+    projectController: {
+      getAll: ok(), getById: ok(), create: ok(), update: ok(), delete: ok(), inviteMember: ok(), removeMember: ok(),
+      acceptInvitation: ok(), declineInvitation: ok(), acceptInvitationById: ok(), declineInvitationById: ok(),
+    },
+  };
+});
+
+const PROJECT = '11111111-1111-4111-8111-111111111111';
+
+// ── Test server ────────────────────────────────────────────────────────
+let server: http.Server;
+let base = '';
+let uploadsDir = '';
+
+beforeAll(async () => {
+  uploadsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'taskflow-uploads-'));
+  await fs.writeFile(path.join(uploadsDir, 'avatar.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+
+  const app = express();
+  app.use(express.json());
+  app.use('/auth', authRoutes);
+  app.use('/users', userRoutes);
+  app.use('/projects', projectRoutes);
+  app.post('/upload', avatarUpload, (req: Request, res: Response) => { res.json({ file: !!req.file }); });
+  app.use('/uploads', serveUploads(uploadsDir));
+  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+    res.status(err instanceof AppError ? err.statusCode : 500).json({ message: err.message });
+  });
+  await new Promise<void>((resolve) => {
+    server = app.listen(0, '127.0.0.1', () => {
+      base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      resolve();
+    });
+  });
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await fs.rm(uploadsDir, { recursive: true, force: true });
+});
+
+type Reply = { status: number; headers: http.IncomingHttpHeaders };
+
+const send = (method: string, route: string, body?: string, contentType = 'application/json') =>
+  new Promise<Reply>((resolve, reject) => {
+    const headers = body === undefined ? {} : { 'Content-Type': contentType, 'Content-Length': Buffer.byteLength(body) };
+    const req = http.request(base + route, { method, headers }, (res) => {
+      res.resume();
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers }));
+    });
+    req.on('error', reject);
+    if (body !== undefined) req.write(body);
+    req.end();
+  });
+const json = (method: string, route: string, data: unknown) => send(method, route, JSON.stringify(data));
+
+const multipart = (fields: Record<string, string>) => {
+  const boundary = 'zzlimite';
+  const body = Object.entries(fields)
+    .map(([name, value]) => `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`)
+    .join('') + `--${boundary}--\r\n`;
+  return { body, type: `multipart/form-data; boundary=${boundary}` };
+};
+
+// ── Tests ──────────────────────────────────────────────────────────────
+describe('auth routes', () => {
+  it('verify-email needs the password as well as the token', async () => {
+    const res = await json('POST', '/auth/verify-email', { token: 'abc' });
+
+    expect(res.status).toBe(422);
+    expect(authController.verifyEmail).not.toHaveBeenCalled();
+  });
+
+  it('register refuses a name with line breaks', async () => {
+    const res = await json('POST', '/auth/register', { name: 'Ana\nAceptar: https://evil.example', email: 'ana@test.dev', password: '12345678' });
+
+    expect(res.status).toBe(422);
+    expect(authController.register).not.toHaveBeenCalled();
+  });
+});
+
+describe('OAuth redirects', () => {
+  const redirectOf = (run: (res: Response) => void) => {
+    const redirect = jest.fn();
+    run({ redirect } as unknown as Response);
+    return redirect.mock.calls[0][0] as string;
+  };
+
+  it('sends the tokens in the URL fragment, never in the query string', () => {
+    const url = redirectOf((res) => oauthCallback({ user: { tokens: { accessToken: 'acc.tok', refreshToken: 'ref.tok' } } } as Request, res));
+
+    expect(url).toMatch(/\/auth\/callback#accessToken=acc\.tok&refreshToken=ref\.tok$/);
+    expect(url).not.toContain('?');
+  });
+
+  it('tells the SPA when the provider has not verified the address', () => {
+    const url = redirectOf((res) => oauthError(new AppError('no verificado', 403), {} as Request, res, jest.fn()));
+    const other = redirectOf((res) => oauthError(new Error('boom'), {} as Request, res, jest.fn()));
+
+    expect(url).toMatch(/\/auth\/callback#error=unverified_email$/);
+    expect(other).toMatch(/\/auth\/callback#error=oauth_failed$/);
+  });
+});
+
+describe('user routes', () => {
+  it.each([['x'.repeat(101)], ['Ana\nOtra línea']])('PATCH /users/me refuses the name %j', async (name) => {
+    const res = await json('PATCH', '/users/me', { name });
+
+    expect(res.status).toBe(422);
+    expect(userController.updateMe).not.toHaveBeenCalled();
+  });
+
+  it('PATCH /users/me accepts a normal name', async () => {
+    const res = await json('PATCH', '/users/me', { name: 'Ana Pérez' });
+
+    expect(res.status).toBe(200);
+  });
+
+  it.each([[{}], [{ currentPassword: 'actual', newPassword: 'corta' }]])('PATCH /users/me/password refuses %j', async (body) => {
+    const res = await json('PATCH', '/users/me/password', body);
+
+    expect(res.status).toBe(422);
+    expect(userController.changePassword).not.toHaveBeenCalled();
+  });
+});
+
+describe('project routes', () => {
+  beforeEach(() => (prisma.projectMember.findUnique as jest.Mock).mockResolvedValue({ role: 'ADMIN' }));
+
+  it('refuses to invite as OWNER', async () => {
+    const res = await json('POST', `/projects/${PROJECT}/members`, { email: 'nueva@test.dev', role: 'OWNER' });
+
+    expect(res.status).toBe(422);
+    expect(projectController.inviteMember).not.toHaveBeenCalled();
+  });
+
+  it('lets the service decide on ADMIN invitations', async () => {
+    const res = await json('POST', `/projects/${PROJECT}/members`, { email: 'nueva@test.dev', role: 'ADMIN' });
+
+    expect(res.status).toBe(200);
+    expect(projectController.inviteMember).toHaveBeenCalled();
+  });
+
+  it('refuses a project name with line breaks', async () => {
+    const res = await json('POST', '/projects', { name: 'Web\n<a href="https://evil.example">' });
+
+    expect(res.status).toBe(422);
+  });
+});
+
+describe('avatar upload middleware', () => {
+  it('answers 400, not 500, to a multipart body without a boundary', async () => {
+    const res = await send('POST', '/upload', 'x', 'multipart/form-data');
+
+    expect(res.status).toBe(400);
+  });
+
+  it('refuses more fields than the profile form sends', async () => {
+    const { body, type } = multipart({ a: '1', b: '2', c: '3' });
+
+    const res = await send('POST', '/upload', body, type);
+
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('serveUploads', () => {
+  it('serves stored files with a policy that blocks scripts, and nosniff', async () => {
+    const res = await send('GET', '/uploads/avatar.png');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('image/png');
+    expect(res.headers['content-security-policy']).toBe("default-src 'none'; sandbox");
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+  });
+});

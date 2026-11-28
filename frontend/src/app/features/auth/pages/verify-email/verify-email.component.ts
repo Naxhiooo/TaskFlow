@@ -1,40 +1,53 @@
 import { Component, OnInit, signal } from '@angular/core';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
+import { HttpErrorResponse } from '@angular/common/http';
 import { AuthService } from '../../services/auth.service';
+import { parseApiError } from '../../../../shared/utils/api-error.utils';
 
+// Activating an account takes the link from the email and the password chosen at registration: the link
+// alone only proves access to the inbox, not that this person chose the account's password.
 @Component({
   selector: 'app-verify-email',
   standalone: true,
-  imports: [RouterLink],
+  imports: [ReactiveFormsModule, RouterLink],
   templateUrl: './verify-email.component.html',
 })
 export class VerifyEmailComponent implements OnInit {
-  readonly status  = signal<'loading' | 'success' | 'error'>('loading');
-  readonly message = signal('');
+  readonly status  = signal<'form' | 'success' | 'invalid'>('form');
+  readonly loading = signal(false);
+  readonly error   = signal('');
+
+  readonly form: FormGroup;
+  private token = '';
 
   constructor(
-    private route:  ActivatedRoute,
-    private router: Router,
-    private auth:   AuthService,
-  ) {}
+    private route: ActivatedRoute,
+    private auth:  AuthService,
+    fb:            FormBuilder,
+  ) {
+    this.form = fb.group({ password: ['', Validators.required] });
+  }
 
   ngOnInit(): void {
-    const token = this.route.snapshot.queryParams['token'];
+    this.token = this.route.snapshot.queryParams['token'] ?? '';
+    if (!this.token) this.status.set('invalid');
+  }
 
-    if (!token) {
-      this.status.set('error');
-      this.message.set('El enlace de verificación no es válido.');
-      return;
-    }
+  submit(): void {
+    if (this.form.invalid || this.loading()) return;
+    this.loading.set(true);
+    this.error.set('');
 
-    this.auth.verifyEmail(token).subscribe({
+    // On success the auth service stores the session and goes to the dashboard.
+    this.auth.verifyEmail(this.token, this.form.value.password).subscribe({
       next: () => {
+        this.loading.set(false);
         this.status.set('success');
-        setTimeout(() => this.router.navigate(['/dashboard']), 2000);
       },
-      error: (err) => {
-        this.status.set('error');
-        this.message.set(err.error?.message ?? 'El enlace no es válido o ha expirado.');
+      error: (err: HttpErrorResponse) => {
+        this.loading.set(false);
+        this.error.set(parseApiError(err).message);
       },
     });
   }

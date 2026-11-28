@@ -1,16 +1,22 @@
 import jwt from 'jsonwebtoken';
+import { randomUUID } from 'crypto';
 import { env } from '../config/env.config';
 import { IJwtPayload } from '../interfaces/auth.interface';
+
+// Every token gets its own ID (jti). Without it, two sign-ins of the same user within the same second
+// produce identical tokens, and storing the second refresh token fails on its unique constraint.
 
 export const signAccessToken = (payload: IJwtPayload): string => {
   return jwt.sign(payload, env.jwt.accessSecret, {
     expiresIn: env.jwt.accessExpiresIn,
+    jwtid: randomUUID(),
   } as jwt.SignOptions);
 };
 
 export const signRefreshToken = (payload: IJwtPayload): string => {
   return jwt.sign(payload, env.jwt.refreshSecret, {
     expiresIn: env.jwt.refreshExpiresIn,
+    jwtid: randomUUID(),
   } as jwt.SignOptions);
 };
 

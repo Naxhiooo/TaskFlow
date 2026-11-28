@@ -1,6 +1,10 @@
 import { Request, Response, NextFunction } from 'express';
 import { validationResult } from 'express-validator';
 
+// For user and project names, which end up in emails: one line only, so a name cannot add lines of its
+// own to a message.
+export const NO_CONTROL_CHARS = /^[^\p{Cc}]*$/u;
+
 export const validateRequest = (
   req: Request,
   res: Response,

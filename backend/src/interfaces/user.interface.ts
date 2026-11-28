@@ -13,6 +13,7 @@ export interface IUserPublic {
   name: string;
   email: string;
   avatarUrl: string | null;
+  provider?: 'LOCAL' | 'GOOGLE' | 'GITHUB';
   createdAt: Date;
 }
 

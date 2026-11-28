@@ -7,7 +7,12 @@ const memberInclude = {
 
 const projectInclude = {
   members:     { include: memberInclude },
-  invitations: { where: { status: 'PENDING' as const }, orderBy: { createdAt: 'desc' as const } },
+  // Never the token: it is the secret in the invitation link and only travels in the invitee's email.
+  invitations: {
+    where:   { status: 'PENDING' as const },
+    orderBy: { createdAt: 'desc' as const },
+    select:  { id: true, email: true, role: true, status: true, expiresAt: true, createdAt: true },
+  },
 };
 
 export const projectRepository = {
@@ -50,12 +55,32 @@ export const projectRepository = {
   findMember: (projectId: string, userId: string) =>
     prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId } } }),
 
+  /** The subset of `userIds` that are members of the project. */
+  filterMemberIds: async (projectId: string, userIds: string[]): Promise<string[]> => {
+    if (!userIds.length) return [];
+    const rows = await prisma.projectMember.findMany({
+      where:  { projectId, userId: { in: userIds } },
+      select: { userId: true },
+    });
+    return rows.map((r) => r.userId);
+  },
+
   updateMemberRole: (projectId: string, userId: string, role: Role) =>
     prisma.projectMember.update({
       where: { projectId_userId: { projectId, userId } },
       data: { role },
     }),
 
-  removeMember: (projectId: string, userId: string) =>
-    prisma.projectMember.delete({ where: { projectId_userId: { projectId, userId } } }),
+  // Leaving a project also drops the person's assignments on its tasks (so they stop showing on the cards
+  // and stop bringing notifications), and declines any invitation to it still pending for their address,
+  // so it cannot be used to come back.
+  removeMember: (projectId: string, userId: string, email: string) =>
+    prisma.$transaction([
+      prisma.taskAssignee.deleteMany({ where: { userId, task: { projectId } } }),
+      prisma.projectInvitation.updateMany({
+        where: { projectId, email, status: 'PENDING' },
+        data:  { status: 'DECLINED' },
+      }),
+      prisma.projectMember.delete({ where: { projectId_userId: { projectId, userId } } }),
+    ]),
 };
