@@ -21,7 +21,7 @@ export const projectService = {
 
   create: async (userId: string, dto: ICreateProjectDto) => {
     const slug = generateSlug(dto.name);
-    const project = await projectRepository.create({ ...dto, slug });
+    const project = await projectRepository.create({ name: dto.name, description: dto.description, slug });
     await projectRepository.addMember(project.id, userId, Role.OWNER);
     await activityRepository.create({
       action: 'project.created', projectId: project.id,
@@ -33,11 +33,16 @@ export const projectService = {
 
   update: async (id: string, userId: string, dto: IUpdateProjectDto) => {
     await projectService.getById(id);
-    const updated = await projectRepository.update(id, dto);
+    // Only the editable fields, so the activity log never stores anything else sent with the request.
+    const changes: IUpdateProjectDto = {
+      ...(dto.name        !== undefined && { name: dto.name }),
+      ...(dto.description !== undefined && { description: dto.description }),
+    };
+    const updated = await projectRepository.update(id, changes);
     await activityRepository.create({
       action: 'project.updated', projectId: id,
       userId, entityId: id, entityType: 'project',
-      metadata: { ...dto },
+      metadata: { ...changes },
     });
     return updated;
   },

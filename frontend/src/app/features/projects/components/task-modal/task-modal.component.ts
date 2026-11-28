@@ -3,7 +3,7 @@ import { SlicePipe } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { forkJoin, of, Observable } from 'rxjs';
-import { map } from 'rxjs/operators';
+import { map, switchMap } from 'rxjs/operators';
 import { TaskService } from '../../services/task.service';
 import { LabelService } from '../../services/label.service';
 import { ToastService } from '../../../../core/services/toast.service';
@@ -214,31 +214,51 @@ export class TaskModalComponent implements OnInit {
       dueDate:     value.dueDate     || undefined,
     };
 
-    const request$ = this.isEdit
-      ? this.taskService.update(this.projectId, this.task!.id, dto as IUpdateTaskRequest)
-      : this.taskService.create(this.projectId, dto as ICreateTaskRequest);
+    if (this.isEdit) {
+      // Labels go first: changing them needs the same permission as editing the task, and it must be
+      // checked against the task as it is now (this save may unassign the current user). The PUT then
+      // returns the task with its new labels.
+      this.syncLabels(this.task!.id).pipe(
+        switchMap(() => this.taskService.update(this.projectId, this.task!.id, dto as IUpdateTaskRequest)),
+      ).subscribe({
+        next:  (res) => this.finishSave(res.data!, 'Tarea actualizada.'),
+        error: (err: HttpErrorResponse) => this.failSave(err),
+      });
+      return;
+    }
 
-    request$.subscribe({
+    this.taskService.create(this.projectId, dto as ICreateTaskRequest).subscribe({
       next: (res) => {
         const savedTask = res.data!;
-        this.syncLabels(savedTask.id).subscribe(() => {
-          this.loading.set(false);
-          this.toast.success(this.isEdit ? 'Tarea actualizada.' : 'Tarea creada.');
-          this.saved.emit(savedTask);
-          this.close();
+        this.syncLabels(savedTask.id).subscribe({
+          next:  () => this.finishSave(savedTask, 'Tarea creada.'),
+          // The task exists already; only its labels could not be saved.
+          error: () => this.finishSave(savedTask, 'Tarea creada, pero no se pudieron guardar las etiquetas.', true),
         });
       },
-      error: (err: HttpErrorResponse) => {
-        this.loading.set(false);
-        this.error.set(parseApiError(err).message);
-      },
+      error: (err: HttpErrorResponse) => this.failSave(err),
     });
+  }
+
+  private finishSave(task: ITask, message: string, isError = false): void {
+    this.loading.set(false);
+    if (isError) this.toast.error(message);
+    else this.toast.success(message);
+    this.saved.emit(task);
+    this.close();
+  }
+
+  private failSave(err: HttpErrorResponse): void {
+    this.loading.set(false);
+    this.error.set(parseApiError(err).message);
   }
 
   private syncLabels(taskId: string): Observable<null> {
     const original = new Set(this.task?.labels?.map((l) => l.label.id) ?? []);
     const selected  = this.selectedIds();
-    const toAdd    = [...selected].filter((id) => !original.has(id));
+    // Only add labels that still exist in this project; removals are harmless even if the label is gone.
+    const existing = new Set(this.labelService.labels().map((l) => l.id));
+    const toAdd    = [...selected].filter((id) => !original.has(id) && existing.has(id));
     const toRemove = [...original].filter((id) => !selected.has(id));
     const calls = [
       ...toAdd.map((id)    => this.labelService.addToTask(this.projectId, id, taskId)),

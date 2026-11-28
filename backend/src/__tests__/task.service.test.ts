@@ -1,5 +1,6 @@
 import { taskService } from '../services/task.service';
 import { taskRepository } from '../repositories/task.repository';
+import { labelRepository } from '../repositories/label.repository';
 import { activityRepository } from '../repositories/activity.repository';
 import { notificationService } from '../services/notification.service';
 import { userRepository } from '../repositories/user.repository';
@@ -7,6 +8,7 @@ import { AppError } from '../middlewares/error.middleware';
 
 // ── Mocks ──────────────────────────────────────────────────────────────
 jest.mock('../repositories/task.repository');
+jest.mock('../repositories/label.repository');
 jest.mock('../repositories/activity.repository');
 jest.mock('../services/notification.service');
 jest.mock('../repositories/user.repository');
@@ -35,14 +37,21 @@ describe('taskService.getById', () => {
   it('throws 404 if task not found', async () => {
     (taskRepository.findById as jest.Mock).mockResolvedValue(null);
 
-    await expect(taskService.getById('nonexistent')).rejects.toThrow(new AppError('Task not found', 404));
+    await expect(taskService.getById('nonexistent', 'proj-1')).rejects.toThrow(new AppError('Task not found', 404));
   });
 
   it('returns task when found', async () => {
     (taskRepository.findById as jest.Mock).mockResolvedValue(mockTask);
 
-    const result = await taskService.getById('task-1');
+    const result = await taskService.getById('task-1', 'proj-1');
     expect(result.id).toBe('task-1');
+  });
+
+  it('looks the task up within the given project', async () => {
+    (taskRepository.findById as jest.Mock).mockResolvedValue(mockTask);
+
+    await taskService.getById('task-1', 'proj-1');
+    expect(taskRepository.findById).toHaveBeenCalledWith('task-1', 'proj-1');
   });
 });
 
@@ -82,6 +91,47 @@ describe('taskService.create', () => {
     await taskService.create('proj-1', 'user-1', { title: 'Self task', assigneeIds: ['user-1'] });
 
     expect(notificationService.send).not.toHaveBeenCalled();
+  });
+});
+
+describe('taskService.create — labels', () => {
+  const LABEL = '44444444-4444-4444-8444-444444444444';
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (taskRepository.create as jest.Mock).mockResolvedValue(mockTask);
+    (activityRepository.create as jest.Mock).mockResolvedValue(undefined);
+  });
+
+  it('rejects labels that belong to another project', async () => {
+    (labelRepository.countInProject as jest.Mock).mockResolvedValue(0);
+
+    await expect(taskService.create('proj-1', 'user-1', { title: 'x', labelIds: [LABEL] }))
+      .rejects.toThrow(new AppError('One or more labels do not belong to this project', 400));
+    expect(labelRepository.countInProject).toHaveBeenCalledWith([LABEL], 'proj-1');
+    expect(taskRepository.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects the task when only some of the labels are in the project', async () => {
+    (labelRepository.countInProject as jest.Mock).mockResolvedValue(1);
+
+    await expect(taskService.create('proj-1', 'user-1', { title: 'x', labelIds: [LABEL, '44444444-4444-4444-8444-000000000002'] }))
+      .rejects.toThrow(new AppError('One or more labels do not belong to this project', 400));
+    expect(taskRepository.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects malformed label IDs without querying the database', async () => {
+    await expect(taskService.create('proj-1', 'user-1', { title: 'x', labelIds: ['\u0000'] }))
+      .rejects.toThrow(AppError);
+    expect(labelRepository.countInProject).not.toHaveBeenCalled();
+    expect(taskRepository.create).not.toHaveBeenCalled();
+  });
+
+  it('creates the task when every label is in the project', async () => {
+    (labelRepository.countInProject as jest.Mock).mockResolvedValue(1);
+
+    await taskService.create('proj-1', 'user-1', { title: 'x', labelIds: [LABEL] });
+    expect(taskRepository.create).toHaveBeenCalled();
   });
 });
 
@@ -153,9 +203,29 @@ describe('taskService.update — change detection', () => {
     expect(notificationService.send).toHaveBeenCalledTimes(1);
     expect(notificationService.send).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-3' }));
   });
+
+  it('reads and writes the task through its project', async () => {
+    setup();
+
+    await taskService.update('task-1', 'user-1', 'proj-1', { title: 'Nuevo título' });
+
+    expect(taskRepository.findById).toHaveBeenCalledWith('task-1', 'proj-1');
+    expect(taskRepository.update).toHaveBeenCalledWith('task-1', 'proj-1', { title: 'Nuevo título' });
+  });
+
+  it('throws 404 and changes nothing when the task is not in the project', async () => {
+    (taskRepository.findById as jest.Mock).mockResolvedValue(null);
+
+    await expect(taskService.update('task-1', 'user-1', 'proj-2', { title: 'x' }))
+      .rejects.toThrow(new AppError('Task not found', 404));
+    expect(taskRepository.update).not.toHaveBeenCalled();
+    expect(activityRepository.create).not.toHaveBeenCalled();
+  });
 });
 
 describe('taskService.delete', () => {
+  beforeEach(() => jest.clearAllMocks());
+
   it('deletes task and logs activity', async () => {
     (taskRepository.findById as jest.Mock).mockResolvedValue(mockTask);
     (taskRepository.delete as jest.Mock).mockResolvedValue(undefined);
@@ -163,7 +233,14 @@ describe('taskService.delete', () => {
 
     await taskService.delete('task-1', 'user-1', 'proj-1');
 
-    expect(taskRepository.delete).toHaveBeenCalledWith('task-1');
+    expect(taskRepository.delete).toHaveBeenCalledWith('task-1', 'proj-1');
     expect(activityRepository.create).toHaveBeenCalledWith(expect.objectContaining({ action: 'task.deleted' }));
+  });
+
+  it('throws 404 and deletes nothing when the task is not in the project', async () => {
+    (taskRepository.findById as jest.Mock).mockResolvedValue(null);
+
+    await expect(taskService.delete('task-1', 'user-1', 'proj-2')).rejects.toThrow(new AppError('Task not found', 404));
+    expect(taskRepository.delete).not.toHaveBeenCalled();
   });
 });

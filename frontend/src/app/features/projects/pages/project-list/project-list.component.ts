@@ -24,9 +24,10 @@ export class ProjectListComponent implements OnInit {
     private toast:          ToastService,
     private confirm:        ConfirmDialogService,
   ) {
+    // Same limits as the API (backend/src/routes/project.routes.ts).
     this.form = this.fb.group({
-      name:        ['', [Validators.required, Validators.minLength(2)]],
-      description: [''],
+      name:        ['', [Validators.required, Validators.minLength(2), Validators.maxLength(200)]],
+      description: ['', [Validators.maxLength(5000)]],
     });
   }
 
@@ -44,6 +45,7 @@ export class ProjectListComponent implements OnInit {
         this.toast.success('Proyecto creado exitosamente.');
         this.closeModal();
       },
+      error: () => this.toast.error('No se pudo crear el proyecto. Revisa el nombre y la descripción.'),
     });
   }
 

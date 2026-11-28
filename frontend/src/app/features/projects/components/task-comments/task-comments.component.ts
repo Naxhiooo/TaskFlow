@@ -52,7 +52,10 @@ export class TaskCommentsComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
-    this.commentService.loadByTask(this.projectId, this.taskId).subscribe();
+    // A task deleted meanwhile (or one that is not part of this project) answers 404: show no comments.
+    this.commentService.loadByTask(this.projectId, this.taskId).subscribe({
+      error: () => this.commentService.clear(),
+    });
   }
 
   ngOnDestroy(): void {

@@ -25,12 +25,12 @@ export interface IProjectWithMembers extends IProject {
 
 export interface ICreateProjectDto {
   name: string;
-  description?: string;
+  description?: string | null;
 }
 
 export interface IUpdateProjectDto {
   name?: string;
-  description?: string;
+  description?: string | null;
 }
 
 export interface IInviteMemberDto {

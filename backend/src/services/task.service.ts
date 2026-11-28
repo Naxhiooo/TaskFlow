@@ -1,21 +1,37 @@
 import { taskRepository } from '../repositories/task.repository';
+import { labelRepository } from '../repositories/label.repository';
 import { activityRepository } from '../repositories/activity.repository';
 import { notificationService } from './notification.service';
 import { userRepository } from '../repositories/user.repository';
 import { AppError } from '../middlewares/error.middleware';
+import { isUuid } from '../utils/id.utils';
 import { ICreateTaskDto, IUpdateTaskDto, ITaskFilters } from '../interfaces/task.interface';
+
+/** A task can only use labels of its own project. */
+const assertLabelsInProject = async (labelIds: unknown, projectId: string): Promise<void> => {
+  if (labelIds === undefined || labelIds === null) return;
+  if (!Array.isArray(labelIds)) throw new AppError('labelIds must be a list of label IDs', 400);
+
+  const ids = [...new Set(labelIds)];
+  if (!ids.length) return;
+
+  const allInProject = ids.every(isUuid)
+    && (await labelRepository.countInProject(ids, projectId)) === ids.length;
+  if (!allInProject) throw new AppError('One or more labels do not belong to this project', 400);
+};
 
 export const taskService = {
   getByProject: (projectId: string, filters?: ITaskFilters) =>
     taskRepository.findByProject(projectId, filters),
 
-  getById: async (id: string) => {
-    const task = await taskRepository.findById(id);
+  getById: async (id: string, projectId: string) => {
+    const task = await taskRepository.findById(id, projectId);
     if (!task) throw new AppError('Task not found', 404);
     return task;
   },
 
   create: async (projectId: string, creatorId: string, dto: ICreateTaskDto) => {
+    await assertLabelsInProject(dto.labelIds, projectId);
     const task = await taskRepository.create(projectId, creatorId, dto);
     await activityRepository.create({
       action: 'task.created', projectId,
@@ -40,8 +56,8 @@ export const taskService = {
   },
 
   update: async (id: string, userId: string, projectId: string, dto: IUpdateTaskDto) => {
-    const existing = await taskService.getById(id);
-    const updated  = await taskRepository.update(id, dto);
+    const existing = await taskService.getById(id, projectId);
+    const updated  = await taskRepository.update(id, projectId, dto);
 
     // Detect which fields actually changed
     const changes: Record<string, { from: unknown; to: unknown }> = {};
@@ -91,8 +107,8 @@ export const taskService = {
   },
 
   delete: async (id: string, userId: string, projectId: string) => {
-    const task = await taskService.getById(id);
-    await taskRepository.delete(id);
+    const task = await taskService.getById(id, projectId);
+    await taskRepository.delete(id, projectId);
     await activityRepository.create({
       action: 'task.deleted', projectId,
       userId, entityId: id, entityType: 'task',

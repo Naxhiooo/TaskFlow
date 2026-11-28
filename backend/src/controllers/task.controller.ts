@@ -20,7 +20,7 @@ export const taskController = {
 
   getById: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const task = await taskService.getById(req.params['taskId']);
+      const task = await taskService.getById(req.params['taskId'], req.params['projectId']);
       sendSuccess(res, task, 'Task retrieved');
     } catch (err) { next(err); }
   },

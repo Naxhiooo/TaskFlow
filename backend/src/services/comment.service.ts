@@ -3,17 +3,27 @@ import { taskRepository } from '../repositories/task.repository';
 import { notificationService } from './notification.service';
 import { userRepository } from '../repositories/user.repository';
 import { AppError } from '../middlewares/error.middleware';
+import { isUuid } from '../utils/id.utils';
+
+/** The comment must be on the task in the URL, and that task must be part of the project in the URL. */
+const findCommentInTask = async (id: string, taskId: string, projectId: string) => {
+  const comment = isUuid(id) ? await commentRepository.findById(id, taskId, projectId) : null;
+  if (!comment) throw new AppError('Comment not found', 404);
+  return comment;
+};
 
 export const commentService = {
-  getByTask: (taskId: string) =>
-    commentRepository.findByTask(taskId),
+  getByTask: (taskId: string, projectId: string) =>
+    commentRepository.findByTask(taskId, projectId),
 
   create: async (taskId: string, authorId: string, content: string, projectId: string, mentionIds: string[] = []) => {
+    const task = await taskRepository.findById(taskId, projectId);
+    if (!task) throw new AppError('Task not found', 404);
+
     const comment = await commentRepository.create(taskId, authorId, content);
-    const task    = await taskRepository.findById(taskId);
     const author  = await userRepository.findById(authorId);
 
-    if (task && author) {
+    if (author) {
       const recipients = new Set<string>();
       if (task.creatorId !== authorId) recipients.add(task.creatorId);
       task.assignees?.forEach((a) => { if (a.userId !== authorId) recipients.add(a.userId); });
@@ -43,17 +53,15 @@ export const commentService = {
     return comment;
   },
 
-  update: async (id: string, userId: string, content: string) => {
-    const comment = await commentRepository.findById(id);
-    if (!comment)              throw new AppError('Comment not found', 404);
+  update: async (id: string, userId: string, content: string, taskId: string, projectId: string) => {
+    const comment = await findCommentInTask(id, taskId, projectId);
     if (comment.authorId !== userId) throw new AppError('Forbidden', 403);
-    return commentRepository.update(id, content);
+    return commentRepository.update(id, taskId, content);
   },
 
-  delete: async (id: string, userId: string) => {
-    const comment = await commentRepository.findById(id);
-    if (!comment)              throw new AppError('Comment not found', 404);
+  delete: async (id: string, userId: string, taskId: string, projectId: string) => {
+    const comment = await findCommentInTask(id, taskId, projectId);
     if (comment.authorId !== userId) throw new AppError('Forbidden', 403);
-    return commentRepository.delete(id);
+    return commentRepository.delete(id, taskId);
   },
 };

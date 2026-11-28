@@ -4,10 +4,12 @@ const authorSelect = {
   select: { id: true, name: true, email: true, avatarUrl: true, createdAt: true },
 };
 
+// Comments are always reached through their task, and the task through its project, so IDs taken from
+// another task or project match nothing.
 export const commentRepository = {
-  findByTask: (taskId: string) =>
+  findByTask: (taskId: string, projectId: string) =>
     prisma.comment.findMany({
-      where:   { taskId },
+      where:   { taskId, task: { projectId } },
       include: { author: authorSelect },
       orderBy: { createdAt: 'asc' },
     }),
@@ -18,16 +20,16 @@ export const commentRepository = {
       include: { author: authorSelect },
     }),
 
-  update: (id: string, content: string) =>
+  update: (id: string, taskId: string, content: string) =>
     prisma.comment.update({
-      where:   { id },
+      where:   { id, taskId },
       data:    { content },
       include: { author: authorSelect },
     }),
 
-  delete: (id: string) =>
-    prisma.comment.delete({ where: { id } }),
+  delete: (id: string, taskId: string) =>
+    prisma.comment.delete({ where: { id, taskId } }),
 
-  findById: (id: string) =>
-    prisma.comment.findUnique({ where: { id } }),
+  findById: (id: string, taskId: string, projectId: string) =>
+    prisma.comment.findFirst({ where: { id, taskId, task: { projectId } } }),
 };

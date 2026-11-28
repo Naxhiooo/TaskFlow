@@ -11,9 +11,11 @@ const taskInclude = {
   _count:    { select: { comments: true } },
 };
 
+// Single tasks are always read and written through their project: an ID that belongs to another project
+// matches nothing.
 export const taskRepository = {
-  findById: (id: string) =>
-    prisma.task.findUnique({ where: { id }, include: taskInclude }),
+  findById: (id: string, projectId: string) =>
+    prisma.task.findFirst({ where: { id, projectId }, include: taskInclude }),
 
   findByProject: (
     projectId: string,
@@ -51,9 +53,9 @@ export const taskRepository = {
       include: taskInclude,
     }),
 
-  update: (id: string, data: IUpdateTaskDto) =>
+  update: (id: string, projectId: string, data: IUpdateTaskDto) =>
     prisma.task.update({
-      where: { id },
+      where: { id, projectId },
       data: {
         ...(data.title       !== undefined && { title: data.title }),
         ...(data.description !== undefined && { description: data.description }),
@@ -71,6 +73,6 @@ export const taskRepository = {
       include: taskInclude,
     }),
 
-  delete: (id: string) =>
-    prisma.task.delete({ where: { id } }),
+  delete: (id: string, projectId: string) =>
+    prisma.task.delete({ where: { id, projectId } }),
 };

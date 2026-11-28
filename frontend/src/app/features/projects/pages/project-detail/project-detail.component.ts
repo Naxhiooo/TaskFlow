@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, Input } from '@angular/core';
+import { Component, OnInit, OnChanges, OnDestroy, Input, SimpleChanges } from '@angular/core';
 import { Subscription } from 'rxjs';
 import { ProjectService } from '../../services/project.service';
 import { TaskService } from '../../services/task.service';
@@ -14,7 +14,7 @@ import { ProjectStatsComponent } from '../../components/project-stats/project-st
   imports: [KanbanBoardComponent, MemberListComponent, ActivityFeedComponent, ProjectStatsComponent],
   templateUrl: './project-detail.component.html',
 })
-export class ProjectDetailComponent implements OnInit, OnDestroy {
+export class ProjectDetailComponent implements OnInit, OnChanges, OnDestroy {
   @Input() id!: string;
 
   activeTab: 'board' | 'members' | 'activity' | 'stats' = 'board';
@@ -27,8 +27,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
-    this.projectService.loadById(this.id).subscribe();
-    this.taskService.loadByProject(this.id).subscribe();
+    this.load();
 
     this.socket.connect();
     this.socket.joinProject(this.id);
@@ -36,6 +35,27 @@ export class ProjectDetailComponent implements OnInit, OnDestroy {
     this.subs.add(this.socket.onTaskCreated().subscribe((t)  => this.taskService.addFromSocket(t)));
     this.subs.add(this.socket.onTaskUpdated().subscribe((t)  => this.taskService.updateFromSocket(t)));
     this.subs.add(this.socket.onTaskDeleted().subscribe((id) => this.taskService.removeFromSocket(id)));
+  }
+
+  // Going from one project to another (from a notification, for example) reuses this component and only
+  // changes `id`. Without a reload the board would keep the previous project's tasks under the new URL,
+  // and every action on them would fail.
+  ngOnChanges(changes: SimpleChanges): void {
+    const change = changes['id'];
+    if (!change || change.firstChange) return;
+
+    this.socket.leaveProject(change.previousValue);
+    this.socket.joinProject(this.id);
+    this.load();
+  }
+
+  // Clearing first keeps the previous project's data off screen while the new one loads; the template
+  // also rebuilds the tabs, so the board, stats and activity load for the new project.
+  private load(): void {
+    this.projectService.selected.set(null);
+    this.taskService.tasks.set([]);
+    this.projectService.loadById(this.id).subscribe();
+    this.taskService.loadByProject(this.id).subscribe();
   }
 
   ngOnDestroy(): void {

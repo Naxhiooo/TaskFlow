@@ -1,0 +1,249 @@
+/**
+ * Route wiring for project isolation: mounts the real API router (routes/index.ts) with its access
+ * middlewares, with the database and the controllers mocked, to check that a task, comment or label can
+ * only be reached through the project it belongs to, that the MEMBER rule applies to label changes, and
+ * that project bodies only accept name and description.
+ */
+import http from 'http';
+import { AddressInfo } from 'net';
+import express, { NextFunction, Request, Response } from 'express';
+import { prisma } from '../config/database.config';
+import { taskController } from '../controllers/task.controller';
+import { commentController } from '../controllers/comment.controller';
+import { labelController } from '../controllers/label.controller';
+import { projectController } from '../controllers/project.controller';
+import apiRouter from '../routes/index';
+
+// ── Mocks ──────────────────────────────────────────────────────────────
+type MockReq = { body: unknown };
+type MockRes = { status: (code: number) => { json: (body: unknown) => void } };
+
+jest.mock('../config/database.config', () => ({
+  prisma: {
+    projectMember: { findUnique: jest.fn() },
+    task:          { findFirst: jest.fn() },
+  },
+}));
+
+jest.mock('../middlewares/auth.middleware', () => ({
+  authenticate: (req: { auth?: unknown }, _res: unknown, next: () => void) => {
+    req.auth = { sub: '66666666-6666-4666-8666-666666666666', email: 'user@test.dev' };
+    next();
+  },
+}));
+
+// Routers this test does not exercise (they pull in passport, uploads, Mongo…).
+jest.mock('../routes/auth.routes',         () => ({ __esModule: true, default: jest.requireActual('express').Router() }));
+jest.mock('../routes/user.routes',         () => ({ __esModule: true, default: jest.requireActual('express').Router() }));
+jest.mock('../routes/notification.routes', () => ({ __esModule: true, default: jest.requireActual('express').Router() }));
+jest.mock('../routes/activity.routes',     () => ({ __esModule: true, default: jest.requireActual('express').Router() }));
+jest.mock('../routes/stats.routes',        () => ({ __esModule: true, default: jest.requireActual('express').Router() }));
+
+// Each controller handler answers 200 with the body it received.
+jest.mock('../controllers/task.controller', () => {
+  const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
+  return { taskController: { getAll: ok(), getById: ok(), create: ok(), update: ok(), delete: ok() } };
+});
+jest.mock('../controllers/comment.controller', () => {
+  const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
+  return { commentController: { getByTask: ok(), create: ok(), update: ok(), delete: ok() } };
+});
+jest.mock('../controllers/label.controller', () => {
+  const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
+  return {
+    labelController: { getAll: ok(), create: ok(), update: ok(), delete: ok(), addToTask: ok(), removeFromTask: ok() },
+  };
+});
+jest.mock('../controllers/project.controller', () => {
+  const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
+  return {
+    projectController: {
+      getAll: ok(), getById: ok(), create: ok(), update: ok(), delete: ok(), inviteMember: ok(), removeMember: ok(),
+      acceptInvitation: ok(), declineInvitation: ok(), acceptInvitationById: ok(), declineInvitationById: ok(),
+    },
+  };
+});
+
+const findMember = prisma.projectMember.findUnique as jest.Mock;
+const findTask   = prisma.task.findFirst as jest.Mock;
+
+const PROJECT = '11111111-1111-4111-8111-111111111111';
+const TASK    = '33333333-3333-4333-8333-333333333333';
+const LABEL   = '44444444-4444-4444-8444-444444444444';
+const COMMENT = '55555555-5555-4555-8555-555555555555';
+const USER    = '66666666-6666-4666-8666-666666666666';
+const OTHER   = '77777777-7777-4777-8777-777777777777';
+
+const API = '/api/v1';
+
+// ── Test server (same parsers and prefix as app.ts) ────────────────────
+let server: http.Server;
+let base = '';
+
+beforeAll((done) => {
+  const app = express();
+  app.use(express.json());
+  app.use(express.urlencoded({ extended: true }));
+  app.use(API, apiRouter);
+  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+    res.status(500).json({ message: err.message });
+  });
+  server = app.listen(0, '127.0.0.1', () => {
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    done();
+  });
+});
+
+afterAll((done) => { server.close(done); });
+
+type Reply = { status: number; body: { body?: unknown } | null };
+type Payload = { json?: unknown; raw?: string; form?: string };
+
+const send = (method: string, path: string, payload: Payload = {}) =>
+  new Promise<Reply>((resolve, reject) => {
+    const data = payload.form ?? payload.raw ?? (payload.json === undefined ? undefined : JSON.stringify(payload.json));
+    const headers = data === undefined ? {} : {
+      'Content-Type':   payload.form ? 'application/x-www-form-urlencoded' : 'application/json',
+      'Content-Length': Buffer.byteLength(data),
+    };
+    const req = http.request(base + API + path, { method, headers }, (res) => {
+      let text = '';
+      res.on('data', (chunk) => { text += chunk; });
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body: text ? JSON.parse(text) : null }));
+    });
+    req.on('error', reject);
+    if (data !== undefined) req.write(data);
+    req.end();
+  });
+
+const handlers = () =>
+  [taskController, commentController, labelController, projectController].flatMap((c) => Object.values(c)) as jest.Mock[];
+
+// ── Tests ──────────────────────────────────────────────────────────────
+describe('routes that take a :taskId', () => {
+  beforeEach(() => {
+    findMember.mockResolvedValue({ role: 'OWNER' });
+    findTask.mockResolvedValue(null); // the task is not part of :projectId
+  });
+
+  it.each([
+    ['GET',    `/projects/${PROJECT}/tasks/${TASK}`],
+    ['PUT',    `/projects/${PROJECT}/tasks/${TASK}`],
+    ['DELETE', `/projects/${PROJECT}/tasks/${TASK}`],
+    ['GET',    `/projects/${PROJECT}/tasks/${TASK}/comments`],
+    ['POST',   `/projects/${PROJECT}/tasks/${TASK}/comments`],
+    ['PUT',    `/projects/${PROJECT}/tasks/${TASK}/comments/${COMMENT}`],
+    ['DELETE', `/projects/${PROJECT}/tasks/${TASK}/comments/${COMMENT}`],
+    ['POST',   `/projects/${PROJECT}/labels/${LABEL}/tasks/${TASK}`],
+    ['DELETE', `/projects/${PROJECT}/labels/${LABEL}/tasks/${TASK}`],
+  ])('%s %s answers 404 without reaching the controller when the task is in another project', async (method, path) => {
+    const res = await send(method, path, { json: { title: 'x', content: 'x' } });
+
+    expect(res.status).toBe(404);
+    expect(findTask).toHaveBeenCalledWith(expect.objectContaining({ where: { id: TASK, projectId: PROJECT } }));
+    handlers().forEach((handler) => expect(handler).not.toHaveBeenCalled());
+  });
+
+  it('reaches the controller when the task is part of the project', async () => {
+    findTask.mockResolvedValue({ creatorId: USER, assignees: [] });
+
+    const res = await send('GET', `/projects/${PROJECT}/tasks/${TASK}/comments`);
+
+    expect(res.status).toBe(200);
+    expect(commentController.getByTask).toHaveBeenCalled();
+  });
+
+  it('answers 404 to a malformed ID without querying the database', async () => {
+    const res = await send('GET', `/projects/${PROJECT}/tasks/%00`);
+
+    expect(res.status).toBe(404);
+    expect(findTask).not.toHaveBeenCalled();
+  });
+});
+
+describe('label-task routes follow the rule for editing the task', () => {
+  it.each(['POST', 'DELETE'])('%s answers 403 to a MEMBER who neither created the task nor is assigned to it', async (method) => {
+    findMember.mockResolvedValue({ role: 'MEMBER' });
+    findTask.mockResolvedValue({ creatorId: OTHER, assignees: [{ userId: OTHER }] });
+
+    const res = await send(method, `/projects/${PROJECT}/labels/${LABEL}/tasks/${TASK}`);
+
+    expect(res.status).toBe(403);
+    expect(labelController.addToTask).not.toHaveBeenCalled();
+    expect(labelController.removeFromTask).not.toHaveBeenCalled();
+  });
+
+  it('lets the MEMBER who created the task change its labels', async () => {
+    findMember.mockResolvedValue({ role: 'MEMBER' });
+    findTask.mockResolvedValue({ creatorId: USER, assignees: [] });
+
+    const res = await send('POST', `/projects/${PROJECT}/labels/${LABEL}/tasks/${TASK}`);
+
+    expect(res.status).toBe(200);
+    expect(labelController.addToTask).toHaveBeenCalled();
+  });
+});
+
+describe('project create and update', () => {
+  beforeEach(() => findMember.mockResolvedValue({ role: 'OWNER' }));
+
+  it.each([
+    ['POST', '/projects',            { name: 'Web', members: { create: [{ role: 'MEMBER', user: { connect: { email: 'v@test.dev' } } }] } }],
+    ['POST', '/projects',            { name: 'Web', id: '00000000-0000-4000-8000-000000000000' }],
+    ['POST', '/projects',            { name: { set: 'Web' } }],
+    ['POST', '/projects',            { description: 'sin nombre' }],
+    ['PUT',  `/projects/${PROJECT}`, { slug: 'robado' }],
+    ['PUT',  `/projects/${PROJECT}`, { tasks: { connect: [{ id: TASK }] } }],
+    ['PUT',  `/projects/${PROJECT}`, { members: { update: { where: {}, data: { user: { update: { passwordHash: 'x' } } } } } }],
+    ['PUT',  `/projects/${PROJECT}`, { description: { set: null } }],
+  ])('%s %s rejects %j with 422', async (method, path, json) => {
+    const res = await send(method, path, { json });
+
+    expect(res.status).toBe(422);
+    expect(projectController.create).not.toHaveBeenCalled();
+    expect(projectController.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    '{"name":"Web","__proto__":null}',
+    '{"name":"Web","__proto__":{"slug":"robado"}}',
+    '{"name":"Web","constructor":"x"}',
+    '{"name":"Web","toString":null}',
+    '[{"name":"Web"}]',
+  ])('rejects the raw body %s with 422', async (raw) => {
+    const res = await send('POST', '/projects', { raw });
+
+    expect(res.status).toBe(422);
+    expect(projectController.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'name=Web&members[create][0][role]=MEMBER',
+    'name=Web&constructor=x',
+  ])('also rejects extra fields sent as a form: %s', async (form) => {
+    const res = await send('POST', '/projects', { form });
+
+    expect(res.status).toBe(422);
+    expect(projectController.create).not.toHaveBeenCalled();
+  });
+
+  it('passes the trimmed name and a null description to the controller', async () => {
+    const res = await send('POST', '/projects', { json: { name: '  Web  ', description: null } });
+
+    expect(res.status).toBe(200);
+    expect(res.body?.body).toEqual({ name: 'Web', description: null });
+  });
+
+  it('accepts a partial update', async () => {
+    const res = await send('PUT', `/projects/${PROJECT}`, { json: { description: '  Nueva descripción  ' } });
+
+    expect(res.status).toBe(200);
+    expect(res.body?.body).toEqual({ description: 'Nueva descripción' });
+  });
+
+  it('rejects a name longer than 200 characters', async () => {
+    const res = await send('POST', '/projects', { json: { name: 'x'.repeat(201) } });
+
+    expect(res.status).toBe(422);
+  });
+});

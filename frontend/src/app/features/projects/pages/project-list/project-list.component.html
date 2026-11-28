@@ -71,11 +71,11 @@
       <form [formGroup]="form" (ngSubmit)="create()" class="modal-body">
         <div class="form-group">
           <label>Nombre del proyecto</label>
-          <input type="text" formControlName="name" placeholder="Mi proyecto" />
+          <input type="text" formControlName="name" placeholder="Mi proyecto" maxlength="200" />
         </div>
         <div class="form-group">
           <label>Descripción (opcional)</label>
-          <textarea formControlName="description" rows="3" placeholder="¿De qué trata este proyecto?"></textarea>
+          <textarea formControlName="description" rows="3" placeholder="¿De qué trata este proyecto?" maxlength="5000"></textarea>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-ghost" (click)="closeModal()">Cancelar</button>
