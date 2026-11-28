@@ -1,6 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { tap } from 'rxjs';
+import { finalize, tap } from 'rxjs';
 import { IComment, ICreateCommentRequest, IUpdateCommentRequest } from '../../../shared/interfaces/comment.interface';
 import { IApiResponse } from '../../../shared/interfaces/api-response.interface';
 import { environment } from '../../../../environments/environment';
@@ -19,10 +19,8 @@ export class CommentService {
   loadByTask(projectId: string, taskId: string) {
     this.loading.set(true);
     return this.http.get<IApiResponse<IComment[]>>(this.url(projectId, taskId)).pipe(
-      tap((res) => {
-        this.comments.set(res.data ?? []);
-        this.loading.set(false);
-      }),
+      tap((res) => this.comments.set(res.data ?? [])),
+      finalize(() => this.loading.set(false)),
     );
   }
 

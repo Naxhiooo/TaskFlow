@@ -3,6 +3,21 @@ import { labelRepository } from '../repositories/label.repository';
 import { taskRepository } from '../repositories/task.repository';
 import { AppError } from '../middlewares/error.middleware';
 import { sendSuccess, sendCreated } from '../utils/response.utils';
+import { isUuid } from '../utils/id.utils';
+
+/** A label from another project is treated as missing. */
+const findLabelInProject = async (labelId: string, projectId: string) => {
+  const label = isUuid(labelId) ? await labelRepository.findById(labelId, projectId) : null;
+  if (!label) throw new AppError('Label not found', 404);
+  return label;
+};
+
+/** Labels can only go on tasks of their own project, the one in the URL. */
+const assertTaskAndLabelInProject = async (taskId: string, labelId: string, projectId: string) => {
+  const task = await taskRepository.findById(taskId, projectId);
+  if (!task) throw new AppError('Task not found', 404);
+  await findLabelInProject(labelId, projectId);
+};
 
 export const labelController = {
   getAll: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -22,24 +37,27 @@ export const labelController = {
 
   update: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
+      const { projectId, labelId } = req.params;
       const { name, color } = req.body;
-      const label = await labelRepository.update(req.params['labelId'], name, color);
+      await findLabelInProject(labelId, projectId);
+      const label = await labelRepository.update(labelId, projectId, name, color);
       sendSuccess(res, label, 'Label updated');
     } catch (err) { next(err); }
   },
 
   delete: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      await labelRepository.delete(req.params['labelId']);
+      const { projectId, labelId } = req.params;
+      await findLabelInProject(labelId, projectId);
+      await labelRepository.delete(labelId, projectId);
       sendSuccess(res, null, 'Label deleted');
     } catch (err) { next(err); }
   },
 
   addToTask: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { taskId, labelId } = req.params;
-      const task = await taskRepository.findById(taskId);
-      if (!task) throw new AppError('Task not found', 404);
+      const { projectId, taskId, labelId } = req.params;
+      await assertTaskAndLabelInProject(taskId, labelId, projectId);
       await labelRepository.addToTask(taskId, labelId);
       sendSuccess(res, null, 'Label added');
     } catch (err) { next(err); }
@@ -47,8 +65,14 @@ export const labelController = {
 
   removeFromTask: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { taskId, labelId } = req.params;
-      await labelRepository.removeFromTask(taskId, labelId);
+      const { projectId, taskId, labelId } = req.params;
+      if (!isUuid(labelId)) throw new AppError('Label not found', 404);
+      const task = await taskRepository.findById(taskId, projectId);
+      if (!task) throw new AppError('Task not found', 404);
+      // Only the task has to be in this project. The link is removed whatever project the label belongs
+      // to, so a label attached before labels were scoped can still be taken off, and removing a link
+      // that is already gone (e.g. the label was just deleted) is not an error.
+      await labelRepository.removeFromTask(taskId, labelId, projectId);
       sendSuccess(res, null, 'Label removed');
     } catch (err) { next(err); }
   },

@@ -19,14 +19,16 @@ export const projectController = {
 
   create: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const project = await projectService.create(req.auth!.sub, req.body);
+      const { name, description } = req.body;
+      const project = await projectService.create(req.auth!.sub, { name, description });
       sendCreated(res, project, 'Project created');
     } catch (err) { next(err); }
   },
 
   update: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const project = await projectService.update(req.params['projectId'], req.auth!.sub, req.body);
+      const { name, description } = req.body;
+      const project = await projectService.update(req.params['projectId'], req.auth!.sub, { name, description });
       sendSuccess(res, project, 'Project updated');
     } catch (err) { next(err); }
   },

@@ -22,3 +22,25 @@ export const validateRequest = (
 
   next();
 };
+
+/**
+ * Refuses the request unless the body is a plain object whose keys are all in `fields`. Use it where the
+ * body maps onto a database row, so that extra keys (relations, IDs, slugs…) are rejected, not ignored.
+ */
+export const allowOnlyFields = (...fields: string[]) =>
+  (req: Request, res: Response, next: NextFunction): void => {
+    const body: unknown = req.body;
+
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+      res.status(422).json({ success: false, message: 'Validation failed', errors: { general: ['The body must be an object'] } });
+      return;
+    }
+
+    const unknown = Object.keys(body).filter((key) => !fields.includes(key));
+    if (unknown.length) {
+      res.status(422).json({ success: false, message: 'Validation failed', errors: { general: [`Unknown fields: ${unknown.join(', ')}`] } });
+      return;
+    }
+
+    next();
+  };

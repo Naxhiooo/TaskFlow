@@ -2,13 +2,15 @@ import { Router } from 'express';
 import { body } from 'express-validator';
 import { commentController } from '../controllers/comment.controller';
 import { authenticate } from '../middlewares/auth.middleware';
-import { requireProjectAccess } from '../middlewares/project-access.middleware';
+import { requireProjectAccess, requireTaskInProject } from '../middlewares/project-access.middleware';
 import { validateRequest } from '../middlewares/validation.middleware';
 
 const router = Router({ mergeParams: true });
 
 router.use(authenticate);
 router.use(requireProjectAccess());
+// requireProjectAccess only proves membership of :projectId: the task in the URL must belong to it too.
+router.use(requireTaskInProject);
 
 router.get('/',    commentController.getByTask);
 

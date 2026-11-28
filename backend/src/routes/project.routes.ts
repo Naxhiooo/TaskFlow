@@ -2,11 +2,26 @@ import { Router } from 'express';
 import { body } from 'express-validator';
 import { projectController } from '../controllers/project.controller';
 import { authenticate } from '../middlewares/auth.middleware';
-import { validateRequest } from '../middlewares/validation.middleware';
+import { allowOnlyFields, validateRequest } from '../middlewares/validation.middleware';
 import { requireProjectAccess } from '../middlewares/project-access.middleware';
 import { Role } from '@prisma/client';
 
 const router = Router();
+
+// Only `name` and `description` can be set from the request. Any other field is refused, so relation
+// fields (members, tasks, labels, invitations…) and columns such as id or slug never get near Prisma,
+// which would apply them as nested writes. The controller and the repository also copy both fields
+// explicitly.
+const projectFields = (mode: 'create' | 'update') => [
+  allowOnlyFields('name', 'description'),
+  (mode === 'create' ? body('name') : body('name').optional())
+    .isString().withMessage('Project name is required').bail()
+    .trim().notEmpty().withMessage('Project name is required')
+    .isLength({ max: 200 }).withMessage('Project name must be 200 characters or fewer'),
+  body('description').optional({ values: 'null' })
+    .isString().withMessage('Description must be text').bail()
+    .trim().isLength({ max: 5000 }).withMessage('Description must be 5000 characters or fewer'),
+];
 
 router.use(authenticate);
 
@@ -14,7 +29,7 @@ router.get('/', projectController.getAll);
 
 router.post(
   '/',
-  [body('name').trim().notEmpty().withMessage('Project name is required')],
+  projectFields('create'),
   validateRequest,
   projectController.create
 );
@@ -24,7 +39,7 @@ router.get('/:projectId', requireProjectAccess(), projectController.getById);
 router.put(
   '/:projectId',
   requireProjectAccess(Role.ADMIN),
-  [body('name').optional().trim().notEmpty()],
+  projectFields('update'),
   validateRequest,
   projectController.update
 );
