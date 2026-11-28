@@ -14,7 +14,7 @@ export const commentController = {
     try {
       const comment = await commentService.create(
         req.params['taskId'],
-        req.user!.sub,
+        req.auth!.sub,
         req.body.content,
         req.params['projectId'],
         req.body.mentionIds ?? [],
@@ -27,7 +27,7 @@ export const commentController = {
     try {
       const comment = await commentService.update(
         req.params['commentId'],
-        req.user!.sub,
+        req.auth!.sub,
         req.body.content,
       );
       sendSuccess(res, comment, 'Comment updated');
@@ -36,7 +36,7 @@ export const commentController = {
 
   delete: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      await commentService.delete(req.params['commentId'], req.user!.sub);
+      await commentService.delete(req.params['commentId'], req.auth!.sub);
       sendSuccess(res, null, 'Comment deleted');
     } catch (err) { next(err); }
   },

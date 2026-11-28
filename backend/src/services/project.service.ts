@@ -37,7 +37,7 @@ export const projectService = {
     await activityRepository.create({
       action: 'project.updated', projectId: id,
       userId, entityId: id, entityType: 'project',
-      metadata: dto,
+      metadata: { ...dto },
     });
     return updated;
   },

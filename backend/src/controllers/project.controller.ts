@@ -5,7 +5,7 @@ import { sendSuccess, sendCreated } from '../utils/response.utils';
 export const projectController = {
   getAll: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const projects = await projectService.getByUser(req.user!.sub);
+      const projects = await projectService.getByUser(req.auth!.sub);
       sendSuccess(res, projects, 'Projects retrieved');
     } catch (err) { next(err); }
   },
@@ -19,14 +19,14 @@ export const projectController = {
 
   create: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const project = await projectService.create(req.user!.sub, req.body);
+      const project = await projectService.create(req.auth!.sub, req.body);
       sendCreated(res, project, 'Project created');
     } catch (err) { next(err); }
   },
 
   update: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const project = await projectService.update(req.params['projectId'], req.user!.sub, req.body);
+      const project = await projectService.update(req.params['projectId'], req.auth!.sub, req.body);
       sendSuccess(res, project, 'Project updated');
     } catch (err) { next(err); }
   },
@@ -40,42 +40,42 @@ export const projectController = {
 
   inviteMember: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const member = await projectService.inviteMember(req.params['projectId'], req.user!.sub, req.body);
+      const member = await projectService.inviteMember(req.params['projectId'], req.auth!.sub, req.body);
       sendCreated(res, member, 'Member invited');
     } catch (err) { next(err); }
   },
 
   removeMember: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      await projectService.removeMember(req.params['projectId'], req.user!.sub, req.params['userId']);
+      await projectService.removeMember(req.params['projectId'], req.auth!.sub, req.params['userId']);
       sendSuccess(res, null, 'Member removed');
     } catch (err) { next(err); }
   },
 
   acceptInvitation: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const result = await projectService.acceptInvitation(req.body.token, req.user!.sub);
+      const result = await projectService.acceptInvitation(req.body.token, req.auth!.sub);
       sendSuccess(res, result, 'Invitation accepted');
     } catch (err) { next(err); }
   },
 
   declineInvitation: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const result = await projectService.declineInvitation(req.body.token, req.user!.sub);
+      const result = await projectService.declineInvitation(req.body.token, req.auth!.sub);
       sendSuccess(res, result, 'Invitation declined');
     } catch (err) { next(err); }
   },
 
   acceptInvitationById: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const result = await projectService.acceptInvitationById(req.params['invitationId'], req.user!.sub);
+      const result = await projectService.acceptInvitationById(req.params['invitationId'], req.auth!.sub);
       sendSuccess(res, result, 'Invitation accepted');
     } catch (err) { next(err); }
   },
 
   declineInvitationById: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const result = await projectService.declineInvitationById(req.params['invitationId'], req.user!.sub);
+      const result = await projectService.declineInvitationById(req.params['invitationId'], req.auth!.sub);
       sendSuccess(res, result, 'Invitation declined');
     } catch (err) { next(err); }
   },
