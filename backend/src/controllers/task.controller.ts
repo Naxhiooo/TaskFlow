@@ -27,7 +27,7 @@ export const taskController = {
 
   create: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const task = await taskService.create(req.params['projectId'], req.user!.sub, req.body);
+      const task = await taskService.create(req.params['projectId'], req.auth!.sub, req.body);
       sendCreated(res, task, 'Task created');
     } catch (err) { next(err); }
   },
@@ -35,7 +35,7 @@ export const taskController = {
   update: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const task = await taskService.update(
-        req.params['taskId'], req.user!.sub, req.params['projectId'], req.body
+        req.params['taskId'], req.auth!.sub, req.params['projectId'], req.body
       );
       sendSuccess(res, task, 'Task updated');
     } catch (err) { next(err); }
@@ -43,7 +43,7 @@ export const taskController = {
 
   delete: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      await taskService.delete(req.params['taskId'], req.user!.sub, req.params['projectId']);
+      await taskService.delete(req.params['taskId'], req.auth!.sub, req.params['projectId']);
       sendSuccess(res, null, 'Task deleted');
     } catch (err) { next(err); }
   },

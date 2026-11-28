@@ -1,12 +1,16 @@
 import { Request, Response, NextFunction } from 'express';
 import { verifyAccessToken } from '../utils/jwt.utils';
 import { sendError } from '../utils/response.utils';
-import { IJwtPayload } from '../interfaces/auth.interface';
+import { IAuthResponse, IJwtPayload } from '../interfaces/auth.interface';
 
 declare global {
   namespace Express {
+    // What passport puts on req.user after a Google or GitHub login.
+    interface User extends IAuthResponse {}
+
     interface Request {
-      user?: IJwtPayload;
+      // Access token payload, set by `authenticate`.
+      auth?: IJwtPayload;
     }
   }
 }
@@ -26,7 +30,7 @@ export const authenticate = (
   const token = authHeader.split(' ')[1];
 
   try {
-    req.user = verifyAccessToken(token);
+    req.auth = verifyAccessToken(token);
     next();
   } catch {
     sendError(res, 'Unauthorized — invalid or expired token', 401);

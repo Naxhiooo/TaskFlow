@@ -6,7 +6,6 @@ import { validateRequest } from '../middlewares/validation.middleware';
 import { authRateLimit } from '../middlewares/rate-limit.middleware';
 import { authenticate } from '../middlewares/auth.middleware';
 import { env } from '../config/env.config';
-import { IAuthResponse } from '../interfaces/auth.interface';
 
 const router = Router();
 
@@ -53,7 +52,7 @@ router.get('/me', authenticate, authController.me);
 
 // ── OAuth callback handler ────────────────────────────
 const oauthCallback = (req: Request, res: Response) => {
-  const { accessToken, refreshToken } = (req.user as IAuthResponse).tokens;
+  const { accessToken, refreshToken } = req.user!.tokens;
   const url = `${env.cors.frontendUrl}/auth/callback?accessToken=${accessToken}&refreshToken=${refreshToken}`;
   res.redirect(url);
 };

@@ -8,7 +8,7 @@ const hierarchy: Role[] = [Role.MEMBER, Role.ADMIN, Role.OWNER];
 export const requireProjectAccess = (minRole?: Role) => {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const projectId = req.params['projectId'];
-    const userId = req.user?.sub;
+    const userId = req.auth?.sub;
 
     if (!userId || !projectId) {
       sendError(res, 'Unauthorized', 401);
@@ -41,7 +41,7 @@ export const requireProjectAccess = (minRole?: Role) => {
 /** MEMBER can only update/delete tasks they created or are assigned to. ADMIN/OWNER unrestricted. */
 export const requireTaskAccess = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   const { taskId, projectId } = req.params;
-  const userId = req.user?.sub;
+  const userId = req.auth?.sub;
 
   if (!userId || !taskId || !projectId) {
     sendError(res, 'Unauthorized', 401);

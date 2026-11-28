@@ -40,7 +40,7 @@ export const authController = {
 
   me: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const user = await authService.getMe(req.user!.sub);
+      const user = await authService.getMe(req.auth!.sub);
       sendSuccess(res, user, 'Authenticated user');
     } catch (err) { next(err); }
   },
