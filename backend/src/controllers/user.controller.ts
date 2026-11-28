@@ -1,13 +1,15 @@
 import { Request, Response, NextFunction } from 'express';
 import { userService } from '../services/user.service';
-import { userRepository } from '../repositories/user.repository';
+import { saveAvatar } from '../config/upload.config';
 import { sendSuccess } from '../utils/response.utils';
 import { env } from '../config/env.config';
+
+const AVATAR_URL_PREFIX = `${env.app.url}/uploads/avatars/`;
 
 export const userController = {
   getMe: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const user = await userRepository.findById(req.auth!.sub);
+      const user = await userService.getMe(req.auth!.sub);
       sendSuccess(res, user, 'User retrieved');
     } catch (err) { next(err); }
   },
@@ -15,8 +17,8 @@ export const userController = {
   updateMe: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const dto: { name?: string; avatarUrl?: string } = { name: req.body.name };
-      if (req.file) dto.avatarUrl = `${env.app.url}/uploads/avatars/${req.file.filename}`;
-      const user = await userService.updateMe(req.auth!.sub, dto);
+      if (req.file) dto.avatarUrl = AVATAR_URL_PREFIX + await saveAvatar(req.file);
+      const user = await userService.updateMe(req.auth!.sub, dto, AVATAR_URL_PREFIX);
       sendSuccess(res, user, 'Profile updated');
     } catch (err) { next(err); }
   },

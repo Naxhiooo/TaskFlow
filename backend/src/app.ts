@@ -9,6 +9,7 @@ import { env } from './config/env.config';
 import { globalRateLimit } from './middlewares/rate-limit.middleware';
 import { errorMiddleware } from './middlewares/error.middleware';
 import passport from './config/passport.config';
+import { serveUploads } from './config/upload.config';
 import router from './routes/index';
 
 const app = express();
@@ -33,7 +34,7 @@ if (env.node !== 'test') {
 }
 
 // ── Static files ─────────────────────────────────────
-app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')));
+app.use('/uploads', serveUploads(path.join(process.cwd(), 'uploads')));
 
 // ── Routes ───────────────────────────────────────────
 app.use('/api/v1', router);

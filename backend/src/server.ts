@@ -35,6 +35,7 @@ io.use((socket, next) => {
   try {
     const payload = verifyAccessToken(token);
     socket.data.user = { userId: payload.sub, name: payload.email };
+    socket.data.tokenExp = payload.exp;
     next();
   } catch {
     next(new Error('Unauthorized'));
@@ -44,6 +45,14 @@ io.use((socket, next) => {
 // ── Socket events ────────────────────────────────────
 io.on('connection', (socket) => {
   logger.debug(`Socket connected: ${socket.id}`);
+
+  // The token is only checked at the handshake: close the socket when it expires, so a connection never
+  // outlives its session (after a password change, for instance, the old token stops in ≤ 15 min).
+  if (socket.data.tokenExp) {
+    const msLeft = Math.min(socket.data.tokenExp * 1000 - Date.now(), 2 ** 31 - 1);
+    const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, msLeft));
+    socket.on('disconnect', () => clearTimeout(expiry));
+  }
 
   // Personal room for targeted notifications
   socket.join(`user:${socket.data.user.userId}`);
@@ -81,14 +90,43 @@ const bootstrap = async (): Promise<void> => {
 };
 
 // ── Graceful shutdown ────────────────────────────────
-const shutdown = async (): Promise<void> => {
+const SHUTDOWN_TIMEOUT_MS = 5000;
+let shuttingDown = false;
+
+const shutdown = async (exitCode = 0): Promise<void> => {
+  if (shuttingDown) return;
+  shuttingDown = true;
   logger.info('Shutting down...');
-  await disconnectPostgres();
-  await disconnectMongo();
-  process.exit(0);
+
+  // If closing hangs, leave anyway.
+  setTimeout(() => process.exit(exitCode), SHUTDOWN_TIMEOUT_MS).unref();
+
+  try {
+    // Disconnects the sockets and stops the HTTP server from taking new requests.
+    await new Promise<void>((resolve) => io.close(() => resolve()));
+    await disconnectPostgres();
+    await disconnectMongo();
+  } catch (err) {
+    logger.error('Error during shutdown', { error: err instanceof Error ? err.message : String(err) });
+  }
+  process.exit(exitCode);
 };
 
-process.on('SIGTERM', shutdown);
-process.on('SIGINT', shutdown);
+process.on('SIGTERM', () => void shutdown());
+process.on('SIGINT', () => void shutdown());
+
+// ── Last-resort error handlers ───────────────────────
+// An error that escaped every handler leaves the process in an unknown state: log it and exit with code
+// 1 so that a supervisor (Docker restart policy, systemd, pm2…) starts a clean process.
+const onFatalError = (kind: string) => (err: unknown): void => {
+  logger.error(kind, {
+    error: err instanceof Error ? err.message : String(err),
+    stack: err instanceof Error ? err.stack : undefined,
+  });
+  void shutdown(1);
+};
+
+process.on('unhandledRejection', onFatalError('Unhandled promise rejection'));
+process.on('uncaughtException', onFatalError('Uncaught exception'));
 
 bootstrap();

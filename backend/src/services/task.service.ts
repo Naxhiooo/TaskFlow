@@ -1,5 +1,6 @@
 import { taskRepository } from '../repositories/task.repository';
 import { labelRepository } from '../repositories/label.repository';
+import { projectRepository } from '../repositories/project.repository';
 import { activityRepository } from '../repositories/activity.repository';
 import { notificationService } from './notification.service';
 import { userRepository } from '../repositories/user.repository';
@@ -20,6 +21,16 @@ const assertLabelsInProject = async (labelIds: unknown, projectId: string): Prom
   if (!allInProject) throw new AppError('One or more labels do not belong to this project', 400);
 };
 
+/**
+ * Only members of the project can be assigned; anyone else in the list is dropped. Dropping rather than
+ * rejecting lets a task still be saved when it lists someone who has since left the project.
+ */
+const memberAssignees = async (assigneeIds: unknown, projectId: string): Promise<string[] | undefined> => {
+  if (assigneeIds === undefined || assigneeIds === null) return undefined;
+  if (!Array.isArray(assigneeIds)) throw new AppError('assigneeIds must be a list of user IDs', 400);
+  return projectRepository.filterMemberIds(projectId, [...new Set(assigneeIds.filter(isUuid))]);
+};
+
 export const taskService = {
   getByProject: (projectId: string, filters?: ITaskFilters) =>
     taskRepository.findByProject(projectId, filters),
@@ -32,6 +43,7 @@ export const taskService = {
 
   create: async (projectId: string, creatorId: string, dto: ICreateTaskDto) => {
     await assertLabelsInProject(dto.labelIds, projectId);
+    dto = { ...dto, assigneeIds: await memberAssignees(dto.assigneeIds, projectId) };
     const task = await taskRepository.create(projectId, creatorId, dto);
     await activityRepository.create({
       action: 'task.created', projectId,
@@ -57,6 +69,7 @@ export const taskService = {
 
   update: async (id: string, userId: string, projectId: string, dto: IUpdateTaskDto) => {
     const existing = await taskService.getById(id, projectId);
+    dto = { ...dto, assigneeIds: await memberAssignees(dto.assigneeIds, projectId) };
     const updated  = await taskRepository.update(id, projectId, dto);
 
     // Detect which fields actually changed

@@ -1,5 +1,6 @@
 import { commentRepository } from '../repositories/comment.repository';
 import { taskRepository } from '../repositories/task.repository';
+import { projectRepository } from '../repositories/project.repository';
 import { notificationService } from './notification.service';
 import { userRepository } from '../repositories/user.repository';
 import { AppError } from '../middlewares/error.middleware';
@@ -19,14 +20,22 @@ export const commentService = {
   create: async (taskId: string, authorId: string, content: string, projectId: string, mentionIds: string[] = []) => {
     const task = await taskRepository.findById(taskId, projectId);
     if (!task) throw new AppError('Task not found', 404);
+    if (!Array.isArray(mentionIds)) throw new AppError('mentionIds must be a list of user IDs', 400);
 
     const comment = await commentRepository.create(taskId, authorId, content);
     const author  = await userRepository.findById(authorId);
 
     if (author) {
+      // Only current members of the project are notified: not people who have left it (they can still
+      // be the creator of the task), nor IDs the client sent that are not members.
+      const mentioned  = [...new Set(mentionIds.filter(isUuid))];
+      const candidates = [task.creatorId, ...(task.assignees ?? []).map((a) => a.userId), ...mentioned];
+      const members    = new Set(await projectRepository.filterMemberIds(projectId, [...new Set(candidates)]));
+      mentionIds = mentioned.filter((uid) => members.has(uid));
+
       const recipients = new Set<string>();
-      if (task.creatorId !== authorId) recipients.add(task.creatorId);
-      task.assignees?.forEach((a) => { if (a.userId !== authorId) recipients.add(a.userId); });
+      if (task.creatorId !== authorId && members.has(task.creatorId)) recipients.add(task.creatorId);
+      task.assignees?.forEach((a) => { if (a.userId !== authorId && members.has(a.userId)) recipients.add(a.userId); });
 
       for (const userId of recipients) {
         await notificationService.send({

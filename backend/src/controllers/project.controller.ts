@@ -12,7 +12,7 @@ export const projectController = {
 
   getById: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const project = await projectService.getById(req.params['projectId']);
+      const project = await projectService.getById(req.params['projectId'], req.auth!.sub);
       sendSuccess(res, project, 'Project retrieved');
     } catch (err) { next(err); }
   },

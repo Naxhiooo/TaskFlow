@@ -1,6 +1,7 @@
 import { commentService } from '../services/comment.service';
 import { commentRepository } from '../repositories/comment.repository';
 import { taskRepository } from '../repositories/task.repository';
+import { projectRepository } from '../repositories/project.repository';
 import { userRepository } from '../repositories/user.repository';
 import { notificationService } from '../services/notification.service';
 import { AppError } from '../middlewares/error.middleware';
@@ -8,10 +9,18 @@ import { AppError } from '../middlewares/error.middleware';
 // ── Mocks ──────────────────────────────────────────────────────────────
 jest.mock('../repositories/comment.repository');
 jest.mock('../repositories/task.repository');
+jest.mock('../repositories/project.repository');
 jest.mock('../repositories/user.repository');
 jest.mock('../services/notification.service');
 
 const COMMENT_ID = '55555555-5555-4555-8555-555555555555';
+
+// User IDs are UUIDs, as in the database: mentions of anything else are ignored.
+const AUTHOR    = '00000000-0000-4000-8000-000000000001';
+const CREATOR   = '00000000-0000-4000-8000-000000000002';
+const ASSIGNEE  = '00000000-0000-4000-8000-000000000003';
+const MENTIONED = '00000000-0000-4000-8000-000000000004';
+const OUTSIDER  = '00000000-0000-4000-8000-000000000009';
 
 const mockComment = {
   id: COMMENT_ID,
@@ -25,11 +34,20 @@ const mockComment = {
 const mockTask = {
   id: 'task-1',
   title: 'Fix auth bug',
-  creatorId: 'user-2',
-  assignees: [{ userId: 'user-3' }],
+  creatorId: CREATOR,
+  assignees: [{ userId: ASSIGNEE }],
 };
 
-const mockAuthor = { id: 'user-1', name: 'Alex Demo', email: 'alex@test.com', avatarUrl: null, createdAt: new Date() };
+const mockAuthor = { id: AUTHOR, name: 'Alex Demo', email: 'alex@test.com', avatarUrl: null, createdAt: new Date() };
+
+/** Sets who is a member of the project, as projectRepository.filterMemberIds reports it. */
+const withMembers = (...members: string[]) =>
+  (projectRepository.filterMemberIds as jest.Mock).mockImplementation(
+    async (_projectId: string, ids: string[]) => ids.filter((id) => members.includes(id)),
+  );
+
+const notifiedUsers = () => (notificationService.send as jest.Mock).mock.calls.map((c) => c[0].userId);
+const mentionCalls  = () => (notificationService.send as jest.Mock).mock.calls.filter((c) => c[0].type === 'comment.mention');
 
 // ── Tests ──────────────────────────────────────────────────────────────
 describe('commentService.create', () => {
@@ -39,45 +57,69 @@ describe('commentService.create', () => {
     (taskRepository.findById as jest.Mock).mockResolvedValue(mockTask);
     (userRepository.findById as jest.Mock).mockResolvedValue(mockAuthor);
     (notificationService.send as jest.Mock).mockResolvedValue(undefined);
+    withMembers(AUTHOR, CREATOR, ASSIGNEE, MENTIONED);
   });
 
   it('notifies task creator and assignees (excluding author)', async () => {
-    await commentService.create('task-1', 'user-1', 'Looks good!', 'proj-1');
+    await commentService.create('task-1', AUTHOR, 'Looks good!', 'proj-1');
 
     expect(notificationService.send).toHaveBeenCalledTimes(2);
-    const calls = (notificationService.send as jest.Mock).mock.calls.map((c) => c[0].userId);
-    expect(calls).toContain('user-2'); // creator
-    expect(calls).toContain('user-3'); // assignee
+    expect(notifiedUsers()).toContain(CREATOR);
+    expect(notifiedUsers()).toContain(ASSIGNEE);
   });
 
   it('does NOT notify the author if they are also the creator', async () => {
-    (taskRepository.findById as jest.Mock).mockResolvedValue({ ...mockTask, creatorId: 'user-1' });
+    (taskRepository.findById as jest.Mock).mockResolvedValue({ ...mockTask, creatorId: AUTHOR });
 
-    await commentService.create('task-1', 'user-1', 'My comment', 'proj-1');
+    await commentService.create('task-1', AUTHOR, 'My comment', 'proj-1');
 
-    const calls = (notificationService.send as jest.Mock).mock.calls.map((c) => c[0].userId);
-    expect(calls).not.toContain('user-1');
+    expect(notifiedUsers()).not.toContain(AUTHOR);
   });
 
   it('sends mention notifications to mentioned users not already notified', async () => {
-    await commentService.create('task-1', 'user-1', 'Hey @user4!', 'proj-1', ['user-4']);
+    await commentService.create('task-1', AUTHOR, 'Hey @user4!', 'proj-1', [MENTIONED]);
 
-    const calls = (notificationService.send as jest.Mock).mock.calls;
-    const mentionCall = calls.find((c) => c[0].type === 'comment.mention');
-    expect(mentionCall).toBeDefined();
-    expect(mentionCall[0].userId).toBe('user-4');
+    expect(mentionCalls()).toHaveLength(1);
+    expect(mentionCalls()[0][0].userId).toBe(MENTIONED);
   });
 
   it('does NOT send duplicate mention notification if mentioned user is already a recipient', async () => {
-    // user-3 is already an assignee (gets comment.created), also mentioned
-    await commentService.create('task-1', 'user-1', 'Hey @user3!', 'proj-1', ['user-3']);
+    // The assignee already gets comment.created and is also mentioned.
+    await commentService.create('task-1', AUTHOR, 'Hey @user3!', 'proj-1', [ASSIGNEE]);
 
-    const mentionCalls = (notificationService.send as jest.Mock).mock.calls.filter((c) => c[0].type === 'comment.mention');
-    expect(mentionCalls).toHaveLength(0);
+    expect(mentionCalls()).toHaveLength(0);
+  });
+
+  it('only notifies current members, not a creator who has left the project', async () => {
+    withMembers(AUTHOR, ASSIGNEE);
+
+    await commentService.create('task-1', AUTHOR, 'Hola', 'proj-1');
+
+    expect(notifiedUsers()).toEqual([ASSIGNEE]);
+    expect(projectRepository.filterMemberIds).toHaveBeenCalledWith('proj-1', expect.arrayContaining([CREATOR, ASSIGNEE]));
+  });
+
+  it('ignores mentions of people who are not members of the project', async () => {
+    await commentService.create('task-1', AUTHOR, 'Hola @alguien', 'proj-1', [OUTSIDER, 'no-es-un-uuid']);
+
+    expect(mentionCalls()).toHaveLength(0);
+    expect(notifiedUsers()).not.toContain(OUTSIDER);
+  });
+
+  it('sends one mention per person even if the same ID is repeated', async () => {
+    await commentService.create('task-1', AUTHOR, 'Hola', 'proj-1', [MENTIONED, MENTIONED]);
+
+    expect(mentionCalls()).toHaveLength(1);
+  });
+
+  it('rejects mentionIds that is not a list, before creating the comment', async () => {
+    await expect(commentService.create('task-1', AUTHOR, 'Hola', 'proj-1', 'x' as never))
+      .rejects.toThrow(new AppError('mentionIds must be a list of user IDs', 400));
+    expect(commentRepository.create).not.toHaveBeenCalled();
   });
 
   it('looks the task up within the project in the URL', async () => {
-    await commentService.create('task-1', 'user-1', 'Looks good!', 'proj-1');
+    await commentService.create('task-1', AUTHOR, 'Looks good!', 'proj-1');
 
     expect(taskRepository.findById).toHaveBeenCalledWith('task-1', 'proj-1');
   });
@@ -85,7 +127,7 @@ describe('commentService.create', () => {
   it('throws 404 and creates nothing when the task is not in the project', async () => {
     (taskRepository.findById as jest.Mock).mockResolvedValue(null);
 
-    await expect(commentService.create('task-1', 'user-1', 'Hola', 'proj-2'))
+    await expect(commentService.create('task-1', AUTHOR, 'Hola', 'proj-2'))
       .rejects.toThrow(new AppError('Task not found', 404));
     expect(commentRepository.create).not.toHaveBeenCalled();
     expect(notificationService.send).not.toHaveBeenCalled();

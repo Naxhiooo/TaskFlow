@@ -2,9 +2,17 @@ import { AuthProvider } from '@prisma/client';
 import { prisma } from '../config/database.config';
 import { ICreateUserDto } from '../interfaces/user.interface';
 
+// What the API may show about a user: never the password hash or the provider's user ID.
+const publicSelect = {
+  id: true, name: true, email: true, avatarUrl: true, provider: true, createdAt: true,
+} as const;
+
 export const userRepository = {
   findById: (id: string) =>
     prisma.user.findUnique({ where: { id } }),
+
+  findPublicById: (id: string) =>
+    prisma.user.findUnique({ where: { id }, select: publicSelect }),
 
   findByEmail: (email: string) =>
     prisma.user.findUnique({ where: { email } }),
@@ -18,8 +26,18 @@ export const userRepository = {
       },
     }),
 
-  update: (id: string, data: Partial<{ name: string; avatarUrl: string; emailVerified: boolean }>) =>
-    prisma.user.update({ where: { id }, data }),
+  // Returns only the public fields, so the result can be sent back to the client as is.
+  update: (id: string, data: Partial<{ name: string; avatarUrl: string; emailVerified: boolean; passwordHash: string }>) =>
+    prisma.user.update({ where: { id }, data, select: publicSelect }),
+
+  // Registering again over an account that was never verified replaces its name and password: nothing
+  // proves that the address belongs to whoever registered it first. Matches nothing (count 0) if the
+  // account was verified in the meantime.
+  replacePendingRegistration: (id: string, data: { name: string; passwordHash: string }) =>
+    prisma.user.updateMany({
+      where: { id, emailVerified: false },
+      data:  { name: data.name, passwordHash: data.passwordHash },
+    }),
 
   saveRefreshToken: (userId: string, token: string, expiresAt: Date) =>
     prisma.refreshToken.create({ data: { userId, token, expiresAt } }),
@@ -48,9 +66,19 @@ export const userRepository = {
       },
     }),
 
-  linkOAuthProvider: (id: string, provider: AuthProvider, providerId: string, avatarUrl: string | null) =>
+  // For an account the owner of the address never confirmed: `dropPassword` clears its password and
+  // `name` replaces the one chosen by whoever registered it.
+  linkOAuthProvider: (
+    id: string, provider: AuthProvider, providerId: string, avatarUrl: string | null,
+    options: { dropPassword?: boolean; name?: string } = {},
+  ) =>
     prisma.user.update({
       where: { id },
-      data:  { provider, providerId, emailVerified: true, ...(avatarUrl && { avatarUrl }) },
+      data:  {
+        provider, providerId, emailVerified: true,
+        ...(avatarUrl && { avatarUrl }),
+        ...(options.dropPassword && { passwordHash: null }),
+        ...(options.name && { name: options.name }),
+      },
     }),
 };

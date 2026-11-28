@@ -1,11 +1,19 @@
 import { userRepository } from '../repositories/user.repository';
 import { comparePassword, hashPassword } from '../utils/hash.utils';
 import { AppError } from '../middlewares/error.middleware';
+import { removeAvatarFile } from '../config/upload.config';
 
 export const userService = {
+  getMe: async (userId: string) => {
+    const user = await userRepository.findPublicById(userId);
+    if (!user) throw new AppError('Usuario no encontrado', 404);
+    return user;
+  },
+
   updateMe: async (
     userId: string,
     dto: { name?: string; avatarUrl?: string },
+    avatarPrefix?: string,
   ) => {
     if (!dto.name?.trim() && !dto.avatarUrl) {
       throw new AppError('Nada que actualizar', 400);
@@ -15,7 +23,16 @@ export const userService = {
     if (dto.name?.trim()) data.name = dto.name.trim();
     if (dto.avatarUrl)    data.avatarUrl = dto.avatarUrl;
 
-    return userRepository.update(userId, data);
+    const previous = data.avatarUrl ? await userRepository.findPublicById(userId) : null;
+    const updated  = await userRepository.update(userId, data);
+
+    // The previous avatar is no longer referenced: delete its file if it was one of our uploads.
+    const old = previous?.avatarUrl;
+    if (old && avatarPrefix && old !== updated.avatarUrl && old.startsWith(avatarPrefix)) {
+      await removeAvatarFile(old.slice(avatarPrefix.length));
+    }
+
+    return updated;
   },
 
   changePassword: async (
@@ -36,7 +53,9 @@ export const userService = {
     }
 
     const passwordHash = await hashPassword(dto.newPassword);
-    await userRepository.update(userId, { passwordHash } as never);
+    await userRepository.update(userId, { passwordHash });
+    // Every existing session ends with the old password, including any refresh token someone stole.
+    await userRepository.deleteAllRefreshTokens(userId);
     return { message: 'Contraseña actualizada correctamente.' };
   },
 };

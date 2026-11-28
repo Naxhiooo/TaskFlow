@@ -1,9 +1,9 @@
 import { Injectable, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
-import { tap } from 'rxjs';
+import { map, tap } from 'rxjs';
 import { StorageService } from '../../../core/services/storage.service';
-import { ILoginRequest, IRegisterRequest, IAuthResponse } from '../../../shared/interfaces/auth.interface';
+import { ILoginRequest, IRegisterRequest, IAuthResponse, IAuthTokens } from '../../../shared/interfaces/auth.interface';
 import { IUser } from '../../../shared/interfaces/user.interface';
 import { IApiResponse } from '../../../shared/interfaces/api-response.interface';
 import { environment } from '../../../../environments/environment';
@@ -24,8 +24,8 @@ export class AuthService {
     return this.http.post<IApiResponse<{ message: string }>>(`${this.url}/register`, dto);
   }
 
-  verifyEmail(token: string) {
-    return this.http.post<IApiResponse<IAuthResponse>>(`${this.url}/verify-email`, { token }).pipe(
+  verifyEmail(token: string, password: string) {
+    return this.http.post<IApiResponse<IAuthResponse>>(`${this.url}/verify-email`, { token, password }).pipe(
       tap((res) => this.handleAuthResponse(res.data!))
     );
   }
@@ -42,6 +42,13 @@ export class AuthService {
     this.storage.clearTokens();
     this.currentUser.set(null);
     this.router.navigate(['/auth/login']);
+  }
+
+  /** Exchanges a refresh token for a new pair; the one sent stops working. */
+  refreshTokens(refreshToken: string) {
+    return this.http.post<IApiResponse<IAuthTokens>>(`${this.url}/refresh`, { refreshToken }).pipe(
+      map((res) => res.data!)
+    );
   }
 
   fetchMe() {

@@ -17,6 +17,12 @@ const ACTION_LABELS: Record<string, string> = {
   'project.updated':     'Proyecto actualizado',
 };
 
+const withoutEmail = (metadata: unknown): Record<string, unknown> => {
+  if (!metadata || typeof metadata !== 'object') return {};
+  const { email: _email, ...rest } = metadata as Record<string, unknown>;
+  return rest;
+};
+
 export const activityController = {
   getByProject: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
@@ -37,7 +43,9 @@ export const activityController = {
         users.filter(Boolean).map((u) => [u!.id, { name: u!.name, avatarUrl: u!.avatarUrl }])
       );
 
-      const enriched = items.map((a) => ({ ...a, user: userMap[a.userId] ?? null }));
+      // Every member can read the feed: invitees' addresses (stored by older 'member.invited' entries) are
+      // left out, like the pending invitations themselves.
+      const enriched = items.map((a) => ({ ...a, metadata: withoutEmail(a.metadata), user: userMap[a.userId] ?? null }));
 
       sendSuccess(res, { items: enriched, total, page, limit, pages: Math.ceil(total / limit) });
     } catch (err) { next(err); }
