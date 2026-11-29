@@ -48,11 +48,13 @@ export const env = {
   trustProxy: trustProxy(process.env.TRUST_PROXY),
 
   // Requests per window: `max` for each signed-in user (or IP, when anonymous), `authMax` for each
-  // sign-in, registration, verification and password-change counter.
+  // sign-in, registration, verification and password-change counter, and `loginIpMax` for the failed
+  // sign-ins of one IP across every address.
   rateLimit: {
-    windowMs: Number(process.env.RATE_LIMIT_WINDOW_MS ?? 15 * 60 * 1000),
-    max:      Number(process.env.RATE_LIMIT_MAX ?? 600),
-    authMax:  Number(process.env.AUTH_RATE_LIMIT_MAX ?? 10),
+    windowMs:   Number(process.env.RATE_LIMIT_WINDOW_MS ?? 15 * 60 * 1000),
+    max:        Number(process.env.RATE_LIMIT_MAX ?? 600),
+    authMax:    Number(process.env.AUTH_RATE_LIMIT_MAX ?? 10),
+    loginIpMax: Number(process.env.LOGIN_IP_RATE_LIMIT_MAX ?? 100),
   },
 
   smtp: {

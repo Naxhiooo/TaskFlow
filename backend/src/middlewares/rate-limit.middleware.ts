@@ -3,7 +3,7 @@ import rateLimit from 'express-rate-limit';
 import { env } from '../config/env.config';
 import { verifyAccessToken } from '../utils/jwt.utils';
 
-const { windowMs, max, authMax } = env.rateLimit;
+const { windowMs, max, authMax, loginIpMax } = env.rateLimit;
 
 /**
  * The counter a request uses: a signed-in user's requests count against that user wherever they come from
@@ -50,6 +50,17 @@ export const authRateLimit = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, message: 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.' },
+});
+
+// Failed sign-ins per IP across every address, with room for the typos of people sharing one: bounds
+// trying many accounts from one address (credential stuffing). Signing in successfully does not count.
+export const loginIpRateLimit = rateLimit({
+  windowMs,
+  limit: loginIpMax,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  message: { success: false, message: 'Demasiados intentos de inicio de sesión desde esta red. Espera unos minutos e inténtalo de nuevo.' },
 });
 
 // Failed sign-ins per address and IP: guessing one account's password stays limited, while the people

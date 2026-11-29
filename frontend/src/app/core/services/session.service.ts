@@ -1,6 +1,5 @@
 import { Injectable, inject } from '@angular/core';
 import { Location } from '@angular/common';
-import { Router } from '@angular/router';
 import { Subscription, skip } from 'rxjs';
 import { SocketService } from './socket.service';
 import { NotificationService } from './notification.service';
@@ -20,7 +19,6 @@ export class SessionService {
   private readonly socket        = inject(SocketService);
   private readonly notifications = inject(NotificationService);
   private readonly storage       = inject(StorageService);
-  private readonly router        = inject(Router);
   private readonly location      = inject(Location);
 
   private running: Subscription | null = null;
@@ -55,8 +53,9 @@ export class SessionService {
     this.running = null;
     this.socket.disconnect();
     if (reason !== 'elsewhere') this.storage.clearTokens();
-    // After signing in again, go back to the page that was open.
-    if (reason === 'expired') sessionStorage.setItem('returnUrl', this.router.url);
+    // After signing in again, go back to the page that was open. The browser's URL, not the router's: when
+    // the session expires while the app starts, the first navigation may not have finished yet.
+    if (reason === 'expired') sessionStorage.setItem('returnUrl', this.location.path() || '/dashboard');
 
     // A full load leaves nothing of this user in memory (notifications, projects, tasks) for whoever
     // signs in next in this tab.

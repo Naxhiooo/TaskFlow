@@ -6,11 +6,13 @@ import http from 'http';
 import { AddressInfo } from 'net';
 import express from 'express';
 
-// The limits are read when the module loads: one request per window, to reach them at once.
+// The limits are read when the module loads: small ones, to reach them at once.
 process.env.RATE_LIMIT_MAX = '1';
+process.env.AUTH_RATE_LIMIT_MAX = '2';
+process.env.LOGIN_IP_RATE_LIMIT_MAX = '3';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { globalRateLimit, rateLimitKey, isOAuthNavigation } =
+const { globalRateLimit, loginIpRateLimit, loginRateLimit, rateLimitKey, isOAuthNavigation } =
   require('../middlewares/rate-limit.middleware') as typeof import('../middlewares/rate-limit.middleware');
 const { signAccessToken } = require('../utils/jwt.utils') as typeof import('../utils/jwt.utils');
 /* eslint-enable @typescript-eslint/no-require-imports */
@@ -72,5 +74,45 @@ describe('globalRateLimit', () => {
     // Another user's quota is untouched.
     const token = signAccessToken({ sub: 'user-2', email: 'b@test.dev' });
     expect((await fetch(`${base}/api/v1/projects`, { headers: { Authorization: `Bearer ${token}` } })).status).toBe(200);
+  });
+});
+
+describe('login limits', () => {
+  let server: http.Server;
+  let base: string;
+
+  beforeAll(async () => {
+    const app = express();
+    app.use(express.json());
+    // Signs in with the password "bien"; anything else fails.
+    app.post('/login', loginIpRateLimit, loginRateLimit, (req, res) => {
+      res.status(req.body.password === 'bien' ? 200 : 401).json({});
+    });
+    server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+
+  afterAll(() => new Promise<void>((resolve) => { server.close(() => resolve()); }));
+
+  const attempt = async (email: string, password: string) => {
+    const res = await fetch(`${base}/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }),
+    });
+    return { status: res.status, message: ((await res.json()) as { message?: string }).message ?? '' };
+  };
+
+  it('counts only failures, per address and IP, and caps the failures of one IP across addresses', async () => {
+    for (let i = 0; i < 4; i++) expect((await attempt('ana@test.dev', 'bien')).status).toBe(200);
+
+    expect((await attempt('ana@test.dev', 'mal')).status).toBe(401);
+    expect((await attempt('ana@test.dev', 'mal')).status).toBe(401);
+    const sameAddress = await attempt('Ana@Test.dev ', 'mal');
+    expect(sameAddress.status).toBe(429);
+    expect(sameAddress.message).not.toMatch(/esta red/);
+
+    const otherAddress = await attempt('otra@test.dev', 'mal');
+    expect(otherAddress.status).toBe(429);
+    expect(otherAddress.message).toMatch(/desde esta red/);
   });
 });

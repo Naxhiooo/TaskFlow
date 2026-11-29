@@ -62,9 +62,7 @@ export class MemberListComponent {
       },
       error: (err: HttpErrorResponse) => {
         this.inviteLoading.set(false);
-        this.inviteError.set(err.status === 0
-          ? 'No hay conexión con el servidor. Inténtalo de nuevo.'
-          : err.error?.message ?? 'No se pudo enviar la invitación.');
+        this.inviteError.set(this.messageFor(err, 'No se pudo enviar la invitación.'));
       },
     });
   }
@@ -116,10 +114,19 @@ export class MemberListComponent {
     });
   }
 
-  // These requests show their errors here (inlineErrors): the API's messages for them are in Spanish.
+  /**
+   * The invitation requests show their errors here (inlineErrors). The API answers them in Spanish, also a
+   * failed email (502); any other server failure only says "Internal server error".
+   */
+  private messageFor(err: HttpErrorResponse, fallback: string): string {
+    if (err.status === 0) return 'No hay conexión con el servidor. Inténtalo de nuevo.';
+    if (err.status >= 500 && err.status !== 502) return 'El servidor tuvo un problema. Inténtalo de nuevo en unos momentos.';
+    return err.error?.message ?? fallback;
+  }
+
   private inviteActionFailed(err: HttpErrorResponse, fallback: string): void {
     this.busyInvite.set(null);
-    this.toast.error(err.status === 0 ? 'No hay conexión con el servidor. Inténtalo de nuevo.' : err.error?.message ?? fallback);
+    this.toast.error(this.messageFor(err, fallback));
     // Accepted, declined or cancelled meanwhile: show the list as it is now.
     if (err.status === 404) this.projectService.loadById(this.project.id).subscribe();
   }

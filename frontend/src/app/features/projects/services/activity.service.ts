@@ -43,11 +43,13 @@ export class ActivityService {
     return this.http
       .get(`${environment.apiUrl}/projects/${projectId}/activity/export`, { responseType: 'blob' })
       .pipe(map((blob) => {
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = 'actividad.csv';
+        // Some browsers only download from a link that is in the document, and once the download started.
+        const href = URL.createObjectURL(blob);
+        const a = Object.assign(document.createElement('a'), { href, download: 'actividad.csv' });
+        document.body.appendChild(a);
         a.click();
-        URL.revokeObjectURL(a.href);
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(href), 1000);
       }));
   }
 
