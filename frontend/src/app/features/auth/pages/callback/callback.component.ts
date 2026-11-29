@@ -1,6 +1,7 @@
 import { Component, OnInit } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { StorageService } from '../../../../core/services/storage.service';
+import { SessionService } from '../../../../core/services/session.service';
 import { AuthService } from '../../services/auth.service';
 
 const ERROR_MESSAGES: Record<string, string> = {
@@ -28,6 +29,7 @@ export class CallbackComponent implements OnInit {
     private router:  Router,
     private storage: StorageService,
     private auth:    AuthService,
+    private session: SessionService,
   ) {}
 
   async ngOnInit(): Promise<void> {
@@ -60,6 +62,7 @@ export class CallbackComponent implements OnInit {
   }
 
   private enterApp(): void {
+    this.session.start();
     this.auth.fetchMe().subscribe({
       next: () => {
         const returnUrl = sessionStorage.getItem('returnUrl');

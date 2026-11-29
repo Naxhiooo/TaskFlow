@@ -29,7 +29,7 @@ export class ProjectDetailComponent implements OnInit, OnChanges, OnDestroy {
   ngOnInit(): void {
     this.load();
 
-    this.socket.connect();
+    // The session owns the connection; the board only joins the project's room.
     this.socket.joinProject(this.id);
 
     this.subs.add(this.socket.onTaskCreated().subscribe((t)  => this.taskService.addFromSocket(t)));
@@ -60,7 +60,6 @@ export class ProjectDetailComponent implements OnInit, OnChanges, OnDestroy {
 
   ngOnDestroy(): void {
     this.socket.leaveProject(this.id);
-    this.socket.disconnect();
     this.subs.unsubscribe();
   }
 }

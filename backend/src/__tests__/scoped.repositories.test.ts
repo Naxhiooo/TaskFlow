@@ -2,6 +2,7 @@ import { prisma } from '../config/database.config';
 import { taskRepository } from '../repositories/task.repository';
 import { commentRepository } from '../repositories/comment.repository';
 import { labelRepository } from '../repositories/label.repository';
+import { userRepository } from '../repositories/user.repository';
 
 // The repositories are the last guard for project isolation: these tests pin the parent scope of every
 // query that takes the ID of a single task, comment or label.
@@ -15,6 +16,7 @@ jest.mock('../config/database.config', () => {
     comment:      { findFirst: jest.fn(), findMany: jest.fn(), update: jest.fn(), delete: jest.fn() },
     label:        { findFirst: jest.fn(), count: jest.fn(), update: jest.fn(), delete: jest.fn() },
     taskLabel:    { deleteMany: jest.fn() },
+    refreshToken: { deleteMany: jest.fn(), create: jest.fn() },
     $transaction: jest.fn(),
   };
   prisma.$transaction.mockImplementation(async (fn: (tx: typeof prisma) => unknown) => fn(prisma));
@@ -29,6 +31,34 @@ const COMMENT = '55555555-5555-4555-8555-555555555555';
 const whereOf = (fn: unknown) => (fn as jest.Mock).mock.calls[0][0].where;
 
 // ── Tests ──────────────────────────────────────────────────────────────
+describe('userRepository refresh tokens', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('rotates a refresh token only if it is still stored and valid', async () => {
+    (prisma.refreshToken.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
+    const expiresAt = new Date('2030-01-01T00:00:00Z');
+
+    await expect(userRepository.rotateRefreshToken('old', 'user-1', 'new', expiresAt)).resolves.toBe(true);
+
+    expect(whereOf(prisma.refreshToken.deleteMany)).toEqual({ token: 'old', userId: 'user-1', expiresAt: { gt: expect.any(Date) } });
+    expect(prisma.refreshToken.create).toHaveBeenCalledWith({ data: { userId: 'user-1', token: 'new', expiresAt } });
+  });
+
+  it('stores no new token when the old one was already used', async () => {
+    (prisma.refreshToken.deleteMany as jest.Mock).mockResolvedValue({ count: 0 });
+
+    await expect(userRepository.rotateRefreshToken('old', 'user-1', 'new', new Date())).resolves.toBe(false);
+    expect(prisma.refreshToken.create).not.toHaveBeenCalled();
+  });
+
+  it('never deletes with a missing or non-string token (deleteMany would match every row)', async () => {
+    for (const token of [undefined, '', { not: '' }]) {
+      await expect(userRepository.deleteRefreshToken(token)).resolves.toEqual({ count: 0 });
+    }
+    expect(prisma.refreshToken.deleteMany).not.toHaveBeenCalled();
+  });
+});
+
 describe('taskRepository', () => {
   it('finds a task only within its project', async () => {
     await taskRepository.findById(TASK, PROJECT);

@@ -36,6 +36,7 @@ io.use((socket, next) => {
     const payload = verifyAccessToken(token);
     socket.data.user = { userId: payload.sub, name: payload.email };
     socket.data.tokenExp = payload.exp;
+    socket.data.sessionId = payload.sid;
     next();
   } catch {
     next(new Error('Unauthorized'));
@@ -56,6 +57,8 @@ io.on('connection', (socket) => {
 
   // Personal room for targeted notifications
   socket.join(`user:${socket.data.user.userId}`);
+  // The session's room: logging out closes the sockets in it.
+  if (socket.data.sessionId) socket.join(`session:${socket.data.sessionId}`);
 
   socket.on('project:join', (projectId) => {
     socket.join(`project:${projectId}`);

@@ -5,6 +5,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { CommentService } from '../../services/comment.service';
 import { TaskService } from '../../services/task.service';
 import { ToastService } from '../../../../core/services/toast.service';
+import { isReportedGlobally } from '../../../../core/interceptors/error.interceptor';
 import { AuthService } from '../../../auth/services/auth.service';
 import { DateFormatPipe } from '../../../../shared/pipes/date-format.pipe';
 import { InitialsPipe } from '../../../../shared/pipes/initials.pipe';
@@ -123,7 +124,7 @@ export class TaskCommentsComponent implements OnInit, OnDestroy {
       },
       error: (err: HttpErrorResponse) => {
         this.submitting.set(false);
-        this.toast.error(this.failMessage(err, 'No se pudo publicar el comentario.'));
+        this.report(err, 'No se pudo publicar el comentario.');
       },
     });
   }
@@ -133,12 +134,20 @@ export class TaskCommentsComponent implements OnInit, OnDestroy {
     this.taskService.updateFromSocket({ id: this.taskId, _count: { comments: this.commentService.comments().length } });
   }
 
-  /** A message in Spanish for a failed comment request (the API's own messages are in English). */
-  private failMessage(err: HttpErrorResponse, fallback: string): string {
-    if (err.status === 0)   return 'Sin conexión: revisa tu internet.';
+  /**
+   * A message in Spanish for a failed comment request (the API's own messages are in English), or null when
+   * the error interceptor already reported it (no connection, a server failure).
+   */
+  private failMessage(err: HttpErrorResponse, fallback: string): string | null {
+    if (isReportedGlobally(err)) return null;
     if (err.status === 403) return 'Solo el autor puede modificar este comentario.';
     if (err.status === 404) return 'Este comentario ya no existe.';
     return fallback;
+  }
+
+  private report(err: HttpErrorResponse, fallback: string): void {
+    const message = this.failMessage(err, fallback);
+    if (message) this.toast.error(message);
   }
 
   isOwn(comment: IComment): boolean {
@@ -167,13 +176,13 @@ export class TaskCommentsComponent implements OnInit, OnDestroy {
         this.saving.set(false);
         if (err.status === 404) {
           // Deleted meanwhile (from another tab, for instance): show the list as it is now.
-          this.toast.error(this.failMessage(err, ''));
+          this.toast.error('Este comentario ya no existe.');
           this.cancelEdit();
           this.commentService.loadByTask(this.projectId, this.taskId).subscribe({ next: () => this.updateCardCount(), error: () => undefined });
           return;
         }
         // Keep the editor open with the text, so it can be saved again.
-        this.editError.set(this.failMessage(err, 'No se pudo guardar el cambio. Inténtalo de nuevo.'));
+        this.editError.set(this.failMessage(err, 'No se pudo guardar el cambio. Inténtalo de nuevo.') ?? '');
       },
     });
   }
@@ -187,7 +196,7 @@ export class TaskCommentsComponent implements OnInit, OnDestroy {
     if (!confirmed) return;
     this.commentService.delete(this.projectId, this.taskId, commentId).subscribe({
       next:  () => this.updateCardCount(),
-      error: (err: HttpErrorResponse) => this.toast.error(this.failMessage(err, 'No se pudo eliminar el comentario.')),
+      error: (err: HttpErrorResponse) => this.report(err, 'No se pudo eliminar el comentario.'),
     });
   }
 }

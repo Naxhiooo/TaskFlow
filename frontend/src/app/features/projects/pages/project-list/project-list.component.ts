@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { ProjectService } from '../../services/project.service';
 import { ToastService } from '../../../../core/services/toast.service';
+import { isReportedGlobally } from '../../../../core/interceptors/error.interceptor';
 import { DateFormatPipe } from '../../../../shared/pipes/date-format.pipe';
 import { ConfirmDialogService } from '../../../../shared/services/confirm-dialog.service';
 import { AuthService } from '../../../auth/services/auth.service';
@@ -45,7 +46,9 @@ export class ProjectListComponent implements OnInit {
         this.toast.success('Proyecto creado exitosamente.');
         this.closeModal();
       },
-      error: () => this.toast.error('No se pudo crear el proyecto. Revisa el nombre y la descripción.'),
+      error: (err: unknown) => {
+        if (!isReportedGlobally(err)) this.toast.error('No se pudo crear el proyecto. Revisa el nombre y la descripción.');
+      },
     });
   }
 

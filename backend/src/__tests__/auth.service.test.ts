@@ -3,6 +3,7 @@ import { userRepository } from '../repositories/user.repository';
 import { verificationRepository } from '../repositories/verification.repository';
 import { emailService } from '../services/email.service';
 import { comparePassword, hashPassword } from '../utils/hash.utils';
+import { signAccessToken, signRefreshToken, verifyRefreshToken, sessionIdOf } from '../utils/jwt.utils';
 import { AppError } from '../middlewares/error.middleware';
 
 // ── Mocks ──────────────────────────────────────────────────────────────
@@ -14,7 +15,13 @@ jest.mock('../utils/jwt.utils', () => ({
   signAccessToken:  jest.fn(() => 'mock-access-token'),
   signRefreshToken: jest.fn(() => 'mock-refresh-token'),
   verifyRefreshToken: jest.fn(),
+  sessionIdOf: jest.fn(),
 }));
+
+// Logging out closes the sockets of the session through Socket.IO.
+const mockDisconnectSockets = jest.fn();
+const mockInRoom = jest.fn((_room: string) => ({ disconnectSockets: mockDisconnectSockets }));
+jest.mock('../config/io.config', () => ({ getIo: () => ({ in: (room: string) => mockInRoom(room) }) }));
 
 const mockUser = {
   id: 'user-1',
@@ -98,6 +105,73 @@ describe('authService.login', () => {
     expect(result.tokens.accessToken).toBe('mock-access-token');
     expect(result.tokens.refreshToken).toBe('mock-refresh-token');
     expect(userRepository.saveRefreshToken).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts a new session: both tokens carry the same new session id', async () => {
+    (userRepository.findByEmail as jest.Mock).mockResolvedValue(mockUser);
+    (comparePassword as jest.Mock).mockResolvedValue(true);
+
+    await authService.login({ email: mockUser.email, password: 'Demo1234!' });
+
+    const sid = (signAccessToken as jest.Mock).mock.calls[0][0].sid;
+    expect(sid).toEqual(expect.any(String));
+    expect(signRefreshToken).toHaveBeenCalledWith(expect.objectContaining({ sid }));
+  });
+});
+
+describe('authService.refresh', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  const payload = { sub: 'user-1', email: 'demo@taskflow.dev', sid: 'session-1' };
+
+  it('swaps the refresh token for a new pair of the same session', async () => {
+    (verifyRefreshToken as jest.Mock).mockReturnValueOnce(payload);
+    (userRepository.rotateRefreshToken as jest.Mock).mockResolvedValue(true);
+
+    const tokens = await authService.refresh('old-refresh-token');
+
+    expect(tokens).toEqual({ accessToken: 'mock-access-token', refreshToken: 'mock-refresh-token' });
+    expect(signAccessToken).toHaveBeenCalledWith(payload);
+    expect(userRepository.rotateRefreshToken)
+      .toHaveBeenCalledWith('old-refresh-token', 'user-1', 'mock-refresh-token', expect.any(Date));
+  });
+
+  it('answers 401 to a refresh token already used (another tab renewed with it first)', async () => {
+    (verifyRefreshToken as jest.Mock).mockReturnValueOnce(payload);
+    (userRepository.rotateRefreshToken as jest.Mock).mockResolvedValue(false);
+
+    await expect(authService.refresh('used-token')).rejects.toMatchObject({ statusCode: 401 });
+  });
+
+  it('answers 401 to a token that is not ours, without touching the stored tokens', async () => {
+    (verifyRefreshToken as jest.Mock).mockImplementationOnce(() => { throw new Error('invalid signature'); });
+
+    await expect(authService.refresh('forged')).rejects.toMatchObject({ statusCode: 401 });
+    expect(userRepository.rotateRefreshToken).not.toHaveBeenCalled();
+  });
+});
+
+describe('authService.logout', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('drops the refresh token and closes the sockets of that session only', async () => {
+    (userRepository.deleteRefreshToken as jest.Mock).mockResolvedValue({ count: 1 });
+    (sessionIdOf as jest.Mock).mockReturnValue('session-1');
+
+    await authService.logout('refresh-token');
+
+    expect(userRepository.deleteRefreshToken).toHaveBeenCalledWith('refresh-token');
+    expect(mockInRoom).toHaveBeenCalledWith('session:session-1');
+    expect(mockDisconnectSockets).toHaveBeenCalledWith(true);
+  });
+
+  it('closes nothing for a token that was not stored', async () => {
+    (userRepository.deleteRefreshToken as jest.Mock).mockResolvedValue({ count: 0 });
+    (sessionIdOf as jest.Mock).mockReturnValue('session-1');
+
+    await authService.logout('unknown-token');
+
+    expect(mockInRoom).not.toHaveBeenCalled();
   });
 });
 

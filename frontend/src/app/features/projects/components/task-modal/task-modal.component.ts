@@ -13,6 +13,7 @@ import { AuthService } from '../../../auth/services/auth.service';
 import { ITask, ITaskAssignee, ICreateTaskRequest, IUpdateTaskRequest, TaskStatus, TaskPriority } from '../../../../shared/interfaces/task.interface';
 import { IProjectMember } from '../../../../shared/interfaces/project.interface';
 import { parseApiError } from '../../../../shared/utils/api-error.utils';
+import { isReportedGlobally } from '../../../../core/interceptors/error.interceptor';
 import { toDateOnly } from '../../../../shared/utils/date-only.utils';
 
 const PRESET_COLORS = ['#ef4444','#f97316','#eab308','#22c55e','#3b82f6','#8b5cf6','#ec4899'];
@@ -296,7 +297,8 @@ export class TaskModalComponent implements OnInit {
 
   private failSave(err: HttpErrorResponse): void {
     this.loading.set(false);
-    this.error.set(parseApiError(err).message);
+    // No connection or a server failure: a toast already says so, and the form keeps what was typed.
+    this.error.set(isReportedGlobally(err) ? '' : parseApiError(err).message);
   }
 
   /** The form as a draft; an emptied description or date is null, which the API reads as "clear it". */

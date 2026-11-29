@@ -201,6 +201,7 @@ ul { list-style: none; }
 /* -- Alert -------------------------------------------- */
 .alert { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: var(--radius); font-size: 13px; flex-wrap: wrap; }
 .alert-error { background: rgba(239,68,68,.15); border: 1px solid rgba(239,68,68,.4); color: #fca5a5; }
+.alert-info  { background: rgba(99,102,241,.12); border: 1px solid rgba(99,102,241,.4); color: var(--color-text); }
 .alert-icon { font-size: 15px; flex-shrink: 0; }
 .alert-link { color: #fca5a5; text-decoration: underline; margin-left: auto; white-space: nowrap; }
 

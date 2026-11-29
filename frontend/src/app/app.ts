@@ -1,8 +1,7 @@
 import { Component, OnInit } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { AuthService } from './features/auth/services/auth.service';
-import { SocketService } from './core/services/socket.service';
-import { NotificationService } from './core/services/notification.service';
+import { SessionService } from './core/services/session.service';
 import { ThemeService } from './core/services/theme.service';
 
 @Component({
@@ -13,19 +12,17 @@ import { ThemeService } from './core/services/theme.service';
 })
 export class App implements OnInit {
   constructor(
-    private auth:          AuthService,
-    private socket:        SocketService,
-    private notifications: NotificationService,
-    private theme:         ThemeService,
+    private auth:    AuthService,
+    private session: SessionService,
+    private theme:   ThemeService,
   ) {}
 
+  // Opening the app already signed in resumes the session; signing in starts it (AuthService, OAuth callback).
   ngOnInit(): void {
     this.theme.init();
     if (this.auth.isAuthenticated()) {
-      this.auth.fetchMe().subscribe();
-      this.socket.connect();
-      this.notifications.load().subscribe();
-      this.socket.onNotification().subscribe((n) => this.notifications.addFromSocket(n));
+      this.auth.fetchMe().subscribe({ error: () => undefined });
+      this.session.start();
     }
   }
 }

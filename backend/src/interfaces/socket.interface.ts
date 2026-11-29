@@ -31,4 +31,6 @@ export interface SocketData {
   user: ISocketUser;
   /** `exp` of the access token used at the handshake (seconds since the epoch). */
   tokenExp?: number;
+  /** The session of that token (`sid`), so logging out can close this connection. */
+  sessionId?: string;
 }

@@ -42,11 +42,22 @@ export const userRepository = {
   saveRefreshToken: (userId: string, token: string, expiresAt: Date) =>
     prisma.refreshToken.create({ data: { userId, token, expiresAt } }),
 
-  findRefreshToken: (token: string) =>
-    prisma.refreshToken.findUnique({ where: { token } }),
+  /**
+   * Swaps a refresh token for a new one, only if it is still stored and valid: deleting it and storing the
+   * new one happen together, so two requests with the same token cannot both get a new one.
+   */
+  rotateRefreshToken: (token: string, userId: string, newToken: string, expiresAt: Date) =>
+    prisma.$transaction(async (tx) => {
+      const { count } = await tx.refreshToken.deleteMany({ where: { token, userId, expiresAt: { gt: new Date() } } });
+      if (!count) return false;
+      await tx.refreshToken.create({ data: { userId, token: newToken, expiresAt } });
+      return true;
+    }),
 
-  deleteRefreshToken: (token: string) =>
-    prisma.refreshToken.delete({ where: { token } }),
+  // Only a non-empty string: with `token: undefined` (or an object such as { not: '' }) deleteMany would match
+  // every stored token.
+  deleteRefreshToken: async (token: unknown) =>
+    typeof token === 'string' && token ? prisma.refreshToken.deleteMany({ where: { token } }) : { count: 0 },
 
   deleteAllRefreshTokens: (userId: string) =>
     prisma.refreshToken.deleteMany({ where: { userId } }),

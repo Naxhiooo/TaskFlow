@@ -42,7 +42,12 @@ router.post(
   authController.refresh
 );
 
-router.post('/logout', authController.logout);
+router.post(
+  '/logout',
+  [body('refreshToken').isString().notEmpty()],
+  validateRequest,
+  authController.logout
+);
 
 // Verifying needs the password chosen at registration as well as the link (see authService.verifyEmail).
 router.post(

@@ -5,7 +5,7 @@ export const globalRateLimit = rateLimit({
   max: 200,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { success: false, message: 'Too many requests, please try again later.' },
+  message: { success: false, message: 'Demasiadas solicitudes seguidas. Espera unos minutos e inténtalo de nuevo.' },
 });
 
 export const authRateLimit = rateLimit({
@@ -13,7 +13,7 @@ export const authRateLimit = rateLimit({
   max: 10,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { success: false, message: 'Too many auth attempts, please try again later.' },
+  message: { success: false, message: 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.' },
 });
 
 // Activating an account checks a password: its own counter, so it does not use up the login attempts.
@@ -22,7 +22,7 @@ export const verifyEmailRateLimit = rateLimit({
   max: 10,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { success: false, message: 'Too many verification attempts, please try again later.' },
+  message: { success: false, message: 'Demasiados intentos de verificación. Espera unos minutos e inténtalo de nuevo.' },
 });
 
 // Separate counter from authRateLimit, so changing the password does not use up the login attempts.
@@ -31,5 +31,5 @@ export const passwordRateLimit = rateLimit({
   max: 10,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { success: false, message: 'Too many password change attempts, please try again later.' },
+  message: { success: false, message: 'Demasiados intentos de cambio de contraseña. Espera unos minutos e inténtalo de nuevo.' },
 });

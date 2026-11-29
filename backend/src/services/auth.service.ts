@@ -1,12 +1,14 @@
+import { randomUUID } from 'crypto';
 import { User } from '@prisma/client';
 import { userRepository } from '../repositories/user.repository';
 import { verificationRepository } from '../repositories/verification.repository';
 import { emailService } from './email.service';
 import { hashPassword, comparePassword } from '../utils/hash.utils';
-import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../utils/jwt.utils';
+import { signAccessToken, signRefreshToken, verifyRefreshToken, sessionIdOf } from '../utils/jwt.utils';
+import { getIo } from '../config/io.config';
 import { AppError } from '../middlewares/error.middleware';
 import { ICreateUserDto, IUserPublic } from '../interfaces/user.interface';
-import { ILoginDto, IAuthResponse, IAuthTokens } from '../interfaces/auth.interface';
+import { ILoginDto, IAuthResponse, IAuthTokens, IJwtPayload } from '../interfaces/auth.interface';
 
 const ACCESS_EXPIRES_DAYS = 7;
 
@@ -16,10 +18,14 @@ const REREGISTER_COOLDOWN_MS = 2 * 60 * 1000;
 
 export const OAUTH_UNVERIFIED_EMAIL = 'Tu cuenta de Google o GitHub no tiene un correo verificado.';
 
-const buildTokens = (userId: string, email: string): IAuthTokens => ({
-  accessToken:  signAccessToken({ sub: userId, email }),
-  refreshToken: signRefreshToken({ sub: userId, email }),
+// A sign-in starts a session (sid) and renewing the tokens keeps it, so logging out can close the sockets
+// opened with any access token of that session, and only those.
+const buildTokens = (userId: string, email: string, sid: string = randomUUID()): IAuthTokens => ({
+  accessToken:  signAccessToken({ sub: userId, email, sid }),
+  refreshToken: signRefreshToken({ sub: userId, email, sid }),
 });
+
+const invalidRefreshToken = () => new AppError('Invalid or expired refresh token', 401);
 
 const getRefreshExpiry = (): Date => {
   const date = new Date();
@@ -83,22 +89,29 @@ export const authService = {
   },
 
   refresh: async (refreshToken: string): Promise<IAuthTokens> => {
-    const stored = await userRepository.findRefreshToken(refreshToken);
-    if (!stored || stored.expiresAt < new Date()) {
-      throw new AppError('Invalid or expired refresh token', 401);
+    let payload: IJwtPayload;
+    try {
+      payload = verifyRefreshToken(refreshToken);
+    } catch {
+      throw invalidRefreshToken();
     }
 
-    const payload = verifyRefreshToken(refreshToken);
-    const tokens = buildTokens(payload.sub, payload.email);
-
-    await userRepository.deleteRefreshToken(refreshToken);
-    await userRepository.saveRefreshToken(payload.sub, tokens.refreshToken, getRefreshExpiry());
+    // Each refresh token works once. Two tabs renewing at the same moment send the same one: only the
+    // first gets a new pair, and the SPA makes the other reuse it.
+    const tokens = buildTokens(payload.sub, payload.email, payload.sid);
+    const rotated = await userRepository.rotateRefreshToken(refreshToken, payload.sub, tokens.refreshToken, getRefreshExpiry());
+    if (!rotated) throw invalidRefreshToken();
 
     return tokens;
   },
 
   logout: async (refreshToken: string): Promise<void> => {
-    await userRepository.deleteRefreshToken(refreshToken).catch(() => {});
+    const { count } = await userRepository.deleteRefreshToken(refreshToken);
+
+    // Access tokens cannot be revoked, but the sockets of this session should not keep receiving the
+    // user's notifications: close them. The token was stored, so it is ours and its sid can be trusted.
+    const sid = count ? sessionIdOf(refreshToken) : undefined;
+    if (sid) getIo()?.in(`session:${sid}`).disconnectSockets(true);
   },
 
   verifyEmail: async (token: string, password: string): Promise<IAuthResponse> => {
