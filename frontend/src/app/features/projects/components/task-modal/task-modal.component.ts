@@ -13,8 +13,31 @@ import { AuthService } from '../../../auth/services/auth.service';
 import { ITask, ITaskAssignee, ICreateTaskRequest, IUpdateTaskRequest, TaskStatus, TaskPriority } from '../../../../shared/interfaces/task.interface';
 import { IProjectMember } from '../../../../shared/interfaces/project.interface';
 import { parseApiError } from '../../../../shared/utils/api-error.utils';
+import { toDateOnly } from '../../../../shared/utils/date-only.utils';
 
 const PRESET_COLORS = ['#ef4444','#f97316','#eab308','#22c55e','#3b82f6','#8b5cf6','#ec4899'];
+
+/** The editable fields of a task, normalised so that two drafts are equal when nothing really changed. */
+interface TaskDraft {
+  title:       string;
+  description: string | null;
+  status:      TaskStatus;
+  priority:    TaskPriority;
+  dueDate:     string | null;   // calendar day, YYYY-MM-DD
+  assigneeIds: string[];        // sorted
+}
+
+const blankToNull = (text: string | null | undefined): string | null => (text && text.trim() ? text : null);
+const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
+
+const draftFromTask = (task: ITask): TaskDraft => ({
+  title:       task.title,
+  description: blankToNull(task.description),
+  status:      task.status,
+  priority:    task.priority,
+  dueDate:     toDateOnly(task.dueDate),
+  assigneeIds: (task.assignees ?? []).map((a) => a.userId).sort(),
+});
 
 @Component({
   selector: 'app-task-modal',
@@ -34,6 +57,11 @@ export class TaskModalComponent implements OnInit {
   form!: FormGroup;
   readonly loading = signal(false);
   readonly error   = signal('');
+
+  // The version being edited: saving sends only what differs from it, plus its updatedAt, so the API can
+  // refuse the save if someone else changed the task in the meantime instead of silently undoing it.
+  private base: TaskDraft | null = null;
+  private baseUpdatedAt = '';
 
   readonly statuses: TaskStatus[]   = ['BACKLOG', 'TODO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE'];
   readonly priorities: TaskPriority[] = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
@@ -108,12 +136,14 @@ export class TaskModalComponent implements OnInit {
   ) {}
 
   ngOnInit(): void {
+    this.base = this.task ? draftFromTask(this.task) : null;
+    this.baseUpdatedAt = this.task?.updatedAt ?? '';
     this.form = this.fb.group({
-      title:       [this.task?.title       ?? '',   Validators.required],
-      description: [this.task?.description ?? ''],
-      status:      [this.task?.status      ?? this.defaultStatus],
-      priority:    [this.task?.priority    ?? 'MEDIUM'],
-      dueDate:     [this.task?.dueDate ? this.toDateInputValue(this.task.dueDate) : ''],
+      title:       [this.base?.title       ?? '',   Validators.required],
+      description: [this.base?.description ?? ''],
+      status:      [this.base?.status      ?? this.defaultStatus],
+      priority:    [this.base?.priority    ?? 'MEDIUM'],
+      dueDate:     [this.base?.dueDate     ?? ''],
     });
 
     this.labelService.load(this.projectId).subscribe();
@@ -204,30 +234,46 @@ export class TaskModalComponent implements OnInit {
     this.loading.set(true);
     this.error.set('');
 
-    const value = this.form.value;
-    const dto = {
-      title:       value.title,
-      description: value.description || undefined,
-      status:      value.status,
-      priority:    value.priority,
-      assigneeIds: [...this.selectedAssigneeIds()],
-      dueDate:     value.dueDate     || undefined,
-    };
+    const draft = this.draftFromForm();
 
     if (this.isEdit) {
+      const changes = this.changedFields(this.base!, draft);
+      const fieldsChanged = Object.keys(changes).length > 0;
+      if (!fieldsChanged && !this.labelsChanged()) {
+        this.loading.set(false);
+        this.close();
+        return;
+      }
+
       // Labels go first: changing them needs the same permission as editing the task, and it must be
       // checked against the task as it is now (this save may unassign the current user). The PUT then
-      // returns the task with its new labels.
+      // returns the task with its new labels; with only label changes, the task is read again instead.
+      const request: IUpdateTaskRequest = { ...changes, expectedUpdatedAt: this.baseUpdatedAt };
       this.syncLabels(this.task!.id).pipe(
-        switchMap(() => this.taskService.update(this.projectId, this.task!.id, dto as IUpdateTaskRequest)),
+        switchMap(() => fieldsChanged
+          ? this.taskService.update(this.projectId, this.task!.id, request)
+          : this.taskService.reload(this.projectId, this.task!.id)),
       ).subscribe({
         next:  (res) => this.finishSave(res.data!, 'Tarea actualizada.'),
-        error: (err: HttpErrorResponse) => this.failSave(err),
+        error: (err: HttpErrorResponse) => {
+          if (err.status === 409) this.mergeLatest(draft);
+          else if (err.status === 404) this.taskGone();
+          else this.failSave(err);
+        },
       });
       return;
     }
 
-    this.taskService.create(this.projectId, dto as ICreateTaskRequest).subscribe({
+    const dto: ICreateTaskRequest = {
+      title:       draft.title,
+      description: draft.description ?? undefined,
+      status:      draft.status,
+      priority:    draft.priority,
+      assigneeIds: draft.assigneeIds,
+      dueDate:     draft.dueDate ?? undefined,
+    };
+
+    this.taskService.create(this.projectId, dto).subscribe({
       next: (res) => {
         const savedTask = res.data!;
         this.syncLabels(savedTask.id).subscribe({
@@ -251,6 +297,77 @@ export class TaskModalComponent implements OnInit {
   private failSave(err: HttpErrorResponse): void {
     this.loading.set(false);
     this.error.set(parseApiError(err).message);
+  }
+
+  /** The form as a draft; an emptied description or date is null, which the API reads as "clear it". */
+  private draftFromForm(): TaskDraft {
+    const value = this.form.value;
+    return {
+      title:       (value.title ?? '').trim(),
+      description: blankToNull(value.description),
+      status:      value.status,
+      priority:    value.priority,
+      dueDate:     value.dueDate || null,
+      assigneeIds: [...this.selectedAssigneeIds()].sort(),
+    };
+  }
+
+  /** Only what differs from the version being edited (assignees as a whole list, and only if they changed). */
+  private changedFields(base: TaskDraft, draft: TaskDraft): IUpdateTaskRequest {
+    const changes: IUpdateTaskRequest = {};
+    if (draft.title       !== base.title)       changes.title       = draft.title;
+    if (draft.description !== base.description) changes.description = draft.description;
+    if (draft.status      !== base.status)      changes.status      = draft.status;
+    if (draft.priority    !== base.priority)    changes.priority    = draft.priority;
+    if (draft.dueDate     !== base.dueDate)     changes.dueDate     = draft.dueDate;
+    if (!sameIds(draft.assigneeIds, base.assigneeIds)) changes.assigneeIds = draft.assigneeIds;
+    return changes;
+  }
+
+  private labelsChanged(): boolean {
+    const original = new Set(this.task?.labels?.map((l) => l.label.id) ?? []);
+    const selected = this.selectedIds();
+    return original.size !== selected.size || [...selected].some((id) => !original.has(id));
+  }
+
+  /**
+   * Someone else saved the task after this modal loaded it. Read it again and keep the user's edits on top:
+   * fields the user did not touch take the new values, fields the user changed keep the user's value.
+   * The labels were already saved (they go first), so the new version has them.
+   */
+  private mergeLatest(mine: TaskDraft): void {
+    const base = this.base!;
+    this.taskService.reload(this.projectId, this.task!.id).subscribe({
+      next: (res) => {
+        const latest = res.data!;
+        const theirs = draftFromTask(latest);
+        const pick = <K extends keyof TaskDraft>(field: K): TaskDraft[K] => (mine[field] !== base[field] ? mine[field] : theirs[field]);
+
+        this.task = latest;
+        this.base = theirs;
+        this.baseUpdatedAt = latest.updatedAt;
+        this.form.patchValue({
+          title:       pick('title'),
+          description: pick('description') ?? '',
+          status:      pick('status'),
+          priority:    pick('priority'),
+          dueDate:     pick('dueDate') ?? '',
+        });
+        this.selectedAssigneeIds.set(new Set(sameIds(mine.assigneeIds, base.assigneeIds) ? theirs.assigneeIds : mine.assigneeIds));
+        this.selectedIds.set(new Set(latest.labels?.map((l) => l.label.id) ?? []));
+
+        this.loading.set(false);
+        this.error.set('Alguien más cambió esta tarea mientras la editabas. Ya ves sus cambios junto a los tuyos: revisa y vuelve a guardar.');
+      },
+      error: (err: HttpErrorResponse) => (err.status === 404 ? this.taskGone() : this.failSave(err)),
+    });
+  }
+
+  private taskGone(): void {
+    this.loading.set(false);
+    this.taskService.removeFromSocket(this.task!.id);
+    this.toast.error('Esta tarea ya no existe.');
+    this.close();
   }
 
   private syncLabels(taskId: string): Observable<null> {
@@ -281,9 +398,5 @@ export class TaskModalComponent implements OnInit {
         this.close();
       },
     });
-  }
-
-  private toDateInputValue(date: string): string {
-    return new Date(date).toISOString().split('T')[0];
   }
 }

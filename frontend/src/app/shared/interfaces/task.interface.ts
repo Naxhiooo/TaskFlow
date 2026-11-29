@@ -44,12 +44,16 @@ export interface IUpdateTaskLabelsRequest {
 
 export interface IUpdateTaskRequest {
   title?: string;
-  description?: string;
+  /** null clears it. */
+  description?: string | null;
   status?: TaskStatus;
   priority?: TaskPriority;
+  /** Calendar day, YYYY-MM-DD; null clears it. */
   dueDate?: string | null;
   assigneeIds?: string[];
   position?: number;
+  /** updatedAt of the version being edited: the API answers 409 if the task changed since. */
+  expectedUpdatedAt?: string;
 }
 
 export interface ITaskFilters {

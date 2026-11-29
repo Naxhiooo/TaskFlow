@@ -4,6 +4,7 @@ import { PriorityLabelPipe } from '../../../../shared/pipes/priority-label.pipe'
 import { DateFormatPipe } from '../../../../shared/pipes/date-format.pipe';
 import { InitialsPipe } from '../../../../shared/pipes/initials.pipe';
 import { TruncatePipe } from '../../../../shared/pipes/truncate.pipe';
+import { isPastDue } from '../../../../shared/utils/date-only.utils';
 
 @Component({
   selector: 'app-task-card',
@@ -16,7 +17,6 @@ export class TaskCardComponent {
   @Input() projectId!: string;
 
   get isOverdue(): boolean {
-    if (!this.task.dueDate || this.task.status === 'DONE') return false;
-    return new Date(this.task.dueDate) < new Date();
+    return this.task.status !== 'DONE' && isPastDue(this.task.dueDate);
   }
 }

@@ -54,6 +54,15 @@ export class TaskService {
     );
   }
 
+  /** Reads one task again and puts that version on the board. */
+  reload(projectId: string, taskId: string) {
+    return this.http.get<IApiResponse<ITask>>(`${this.url(projectId)}/${taskId}`).pipe(
+      tap((res) => {
+        if (res.data) this.tasks.update((list) => list.map((t) => (t.id === taskId ? res.data! : t)));
+      })
+    );
+  }
+
   delete(projectId: string, taskId: string) {
     return this.http.delete(`${this.url(projectId)}/${taskId}`).pipe(
       tap(() => this.tasks.update((list) => list.filter((t) => t.id !== taskId)))

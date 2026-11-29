@@ -1,6 +1,7 @@
 import { TaskStatus, TaskPriority } from '@prisma/client';
 import { prisma } from '../config/database.config';
 import { ICreateTaskDto, IUpdateTaskDto } from '../interfaces/task.interface';
+import { dueDateFromDay } from '../utils/date.utils';
 
 const userSelect = { id: true, name: true, email: true, avatarUrl: true, createdAt: true };
 
@@ -40,7 +41,7 @@ export const taskRepository = {
         description: data.description,
         status:      data.status,
         priority:    data.priority,
-        dueDate:     data.dueDate ? new Date(data.dueDate) : undefined,
+        dueDate:     data.dueDate ? dueDateFromDay(data.dueDate) : undefined,
         projectId,
         creatorId,
         ...(data.assigneeIds?.length && {
@@ -53,24 +54,37 @@ export const taskRepository = {
       include: taskInclude,
     }),
 
-  update: (id: string, projectId: string, data: IUpdateTaskDto) =>
-    prisma.task.update({
-      where: { id, projectId },
-      data: {
-        ...(data.title       !== undefined && { title: data.title }),
-        ...(data.description !== undefined && { description: data.description }),
-        ...(data.status      !== undefined && { status: data.status }),
-        ...(data.priority    !== undefined && { priority: data.priority }),
-        ...(data.dueDate     !== undefined && { dueDate: data.dueDate ? new Date(data.dueDate) : null }),
-        ...(data.position    !== undefined && { position: data.position }),
-        ...(data.assigneeIds !== undefined && {
-          assignees: {
-            deleteMany: {},
-            create: data.assigneeIds.map((userId) => ({ userId })),
-          },
-        }),
-      },
-      include: taskInclude,
+  /**
+   * Returns null when nothing was written: with `expectedUpdatedAt`, the task is only updated if it is still
+   * that version (optimistic concurrency without a version column; a 1 ms window because updated_at goes
+   * out as a JS Date). updatedAt is always moved forward, also by a write that only changes assignees.
+   */
+  update: (id: string, projectId: string, data: IUpdateTaskDto, expectedUpdatedAt?: Date) =>
+    prisma.$transaction(async (tx) => {
+      const version = expectedUpdatedAt && {
+        updatedAt: { gte: expectedUpdatedAt, lt: new Date(expectedUpdatedAt.getTime() + 1) },
+      };
+      const { count } = await tx.task.updateMany({
+        where: { id, projectId, ...version },
+        data: {
+          ...(data.title       !== undefined && { title: data.title }),
+          ...(data.description !== undefined && { description: data.description }),
+          ...(data.status      !== undefined && { status: data.status }),
+          ...(data.priority    !== undefined && { priority: data.priority }),
+          ...(data.dueDate     !== undefined && { dueDate: data.dueDate ? dueDateFromDay(data.dueDate) : null }),
+          ...(data.position    !== undefined && { position: data.position }),
+          updatedAt: new Date(Math.max(Date.now(), (expectedUpdatedAt?.getTime() ?? 0) + 1)),
+        },
+      });
+      if (!count) return null;
+
+      if (data.assigneeIds !== undefined) {
+        await tx.taskAssignee.deleteMany({ where: { taskId: id } });
+        if (data.assigneeIds.length) {
+          await tx.taskAssignee.createMany({ data: data.assigneeIds.map((userId) => ({ taskId: id, userId })) });
+        }
+      }
+      return tx.task.findFirst({ where: { id, projectId }, include: taskInclude });
     }),
 
   delete: (id: string, projectId: string) =>

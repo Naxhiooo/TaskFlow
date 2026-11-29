@@ -3,6 +3,7 @@ import { ActivityService } from '../../services/activity.service';
 import { DateFormatPipe } from '../../../../shared/pipes/date-format.pipe';
 import { InitialsPipe } from '../../../../shared/pipes/initials.pipe';
 import { IActivity } from '../../../../shared/interfaces/activity.interface';
+import { formatDateOnly } from '../../../../shared/utils/date-only.utils';
 
 type Changes = Record<string, { from: unknown; to: unknown }>;
 
@@ -32,6 +33,11 @@ export class ActivityFeedComponent implements OnInit, OnDestroy {
 
   exportCsv(): void {
     this.activityService.exportCsv(this.projectId);
+  }
+
+  /** Due dates in the change log are calendar days (YYYY-MM-DD). */
+  dayLabel(value: unknown): string {
+    return typeof value === 'string' ? formatDateOnly(value) : '';
   }
 
   /** Returns changes object, handling both new format ({changes:{...}}) and legacy ({previousStatus, status}) */

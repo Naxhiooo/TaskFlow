@@ -6,6 +6,24 @@ import { notificationService } from './notification.service';
 import { userRepository } from '../repositories/user.repository';
 import { AppError } from '../middlewares/error.middleware';
 import { isUuid } from '../utils/id.utils';
+import { dayOf } from '../utils/date.utils';
+
+const conflict = () => new AppError('The task was modified by someone else', 409);
+
+/** The version the client edited (the task's updatedAt as it read it), if it sent one. */
+const parseVersion = (value: unknown): Date | undefined => {
+  if (value === undefined || value === null) return undefined;
+  const version = typeof value === 'string' ? new Date(value) : new Date(NaN);
+  if (isNaN(version.getTime())) throw new AppError('expectedUpdatedAt must be a date-time', 400);
+  return version;
+};
+
+/** Blank text means no description. */
+const blankToNull = (text: string | null | undefined): string | null => (text && text.trim() ? text : null);
+
+/** The activity log only needs to show that the description changed, not all of it. */
+const excerpt = (text: string | null | undefined): string | null =>
+  !text ? null : text.length > 120 ? `${text.slice(0, 120)}…` : text;
 import { ICreateTaskDto, IUpdateTaskDto, ITaskFilters } from '../interfaces/task.interface';
 
 /** A task can only use labels of its own project. */
@@ -43,7 +61,11 @@ export const taskService = {
 
   create: async (projectId: string, creatorId: string, dto: ICreateTaskDto) => {
     await assertLabelsInProject(dto.labelIds, projectId);
-    dto = { ...dto, assigneeIds: await memberAssignees(dto.assigneeIds, projectId) };
+    dto = {
+      ...dto,
+      ...(dto.description !== undefined && { description: blankToNull(dto.description) }),
+      assigneeIds: await memberAssignees(dto.assigneeIds, projectId),
+    };
     const task = await taskRepository.create(projectId, creatorId, dto);
     await activityRepository.create({
       action: 'task.created', projectId,
@@ -69,17 +91,36 @@ export const taskService = {
 
   update: async (id: string, userId: string, projectId: string, dto: IUpdateTaskDto) => {
     const existing = await taskService.getById(id, projectId);
-    dto = { ...dto, assigneeIds: await memberAssignees(dto.assigneeIds, projectId) };
-    const updated  = await taskRepository.update(id, projectId, dto);
+
+    // The client says which version it edited: if the task changed since, its copy is stale and saving it
+    // would undo someone else's changes. (The conditional write in the repository closes the gap between
+    // this check and the write.)
+    const version = parseVersion(dto.expectedUpdatedAt);
+    if (version && version.getTime() !== existing.updatedAt.getTime()) throw conflict();
+
+    dto = {
+      ...dto,
+      ...(dto.description !== undefined && { description: blankToNull(dto.description) }),
+      assigneeIds: await memberAssignees(dto.assigneeIds, projectId),
+    };
+    const updated = await taskRepository.update(id, projectId, dto, version);
+    if (!updated) {
+      if (!(await taskRepository.findById(id, projectId))) throw new AppError('Task not found', 404);
+      throw conflict();
+    }
 
     // Detect which fields actually changed
     const changes: Record<string, { from: unknown; to: unknown }> = {};
     if (dto.status   !== undefined && dto.status   !== existing.status)   changes['status']   = { from: existing.status,   to: dto.status };
     if (dto.priority !== undefined && dto.priority !== existing.priority) changes['priority'] = { from: existing.priority, to: dto.priority };
     if (dto.title    !== undefined && dto.title    !== existing.title)    changes['title']    = { from: existing.title,    to: dto.title };
+    if (dto.description !== undefined && dto.description !== (existing.description ?? null)) {
+      changes['description'] = { from: excerpt(existing.description), to: excerpt(dto.description) };
+    }
     if (dto.dueDate !== undefined) {
-      const prevDue = existing.dueDate ? new Date(existing.dueDate).toISOString().split('T')[0] : null;
-      if (dto.dueDate !== prevDue) changes['dueDate'] = { from: prevDue, to: dto.dueDate };
+      const prevDue = existing.dueDate ? dayOf(existing.dueDate) : null;
+      const nextDue = dto.dueDate ?? null;
+      if (nextDue !== prevDue) changes['dueDate'] = { from: prevDue, to: nextDue };
     }
     if (dto.assigneeIds !== undefined) {
       const prevIds = existing.assignees.map((a) => a.userId).sort();

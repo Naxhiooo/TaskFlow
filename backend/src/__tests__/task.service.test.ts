@@ -250,7 +250,7 @@ describe('taskService.update — change detection', () => {
 
     await taskService.update('task-1', 'user-1', 'proj-1', { assigneeIds: [OUTSIDER, MEMBER_2] });
 
-    expect(taskRepository.update).toHaveBeenCalledWith('task-1', 'proj-1', expect.objectContaining({ assigneeIds: [MEMBER_2] }));
+    expect(taskRepository.update).toHaveBeenCalledWith('task-1', 'proj-1', expect.objectContaining({ assigneeIds: [MEMBER_2] }), undefined);
     expect(notifiedUsers()).toEqual([MEMBER_2]);
   });
 
@@ -260,7 +260,54 @@ describe('taskService.update — change detection', () => {
     await taskService.update('task-1', 'user-1', 'proj-1', { title: 'Nuevo título' });
 
     expect(taskRepository.findById).toHaveBeenCalledWith('task-1', 'proj-1');
-    expect(taskRepository.update).toHaveBeenCalledWith('task-1', 'proj-1', { title: 'Nuevo título' });
+    expect(taskRepository.update).toHaveBeenCalledWith('task-1', 'proj-1', { title: 'Nuevo título' }, undefined);
+  });
+
+  it('answers 409 and writes nothing when the client edited an older version', async () => {
+    setup();
+
+    await expect(taskService.update('task-1', 'user-1', 'proj-1', { title: 'x', expectedUpdatedAt: '2000-01-01T00:00:00.000Z' }))
+      .rejects.toMatchObject({ statusCode: 409 });
+    expect(taskRepository.update).not.toHaveBeenCalled();
+  });
+
+  it('passes the edited version to the repository when it is the current one', async () => {
+    setup();
+
+    await taskService.update('task-1', 'user-1', 'proj-1', { title: 'x', expectedUpdatedAt: mockTask.updatedAt.toISOString() });
+
+    expect(taskRepository.update).toHaveBeenCalledWith('task-1', 'proj-1', expect.objectContaining({ title: 'x' }), mockTask.updatedAt);
+  });
+
+  it('answers 409 when the task changed between the check and the write, 404 when it was deleted', async () => {
+    setup();
+    (taskRepository.update as jest.Mock).mockResolvedValue(null);
+
+    await expect(taskService.update('task-1', 'user-1', 'proj-1', { title: 'x' })).rejects.toMatchObject({ statusCode: 409 });
+
+    (taskRepository.findById as jest.Mock).mockResolvedValueOnce(mockTask).mockResolvedValueOnce(null);
+    await expect(taskService.update('task-1', 'user-1', 'proj-1', { title: 'x' })).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it('stores a blank description as none, and logs that it was cleared', async () => {
+    setup({ description: 'Texto anterior' as never });
+
+    await taskService.update('task-1', 'user-1', 'proj-1', { description: '   ' });
+
+    expect(taskRepository.update).toHaveBeenCalledWith('task-1', 'proj-1', expect.objectContaining({ description: null }), undefined);
+    expect(activityRepository.create).toHaveBeenCalledWith(expect.objectContaining({
+      metadata: expect.objectContaining({ changes: expect.objectContaining({ description: { from: 'Texto anterior', to: null } }) }),
+    }));
+  });
+
+  it('logs a cleared due date as going to none', async () => {
+    setup({ dueDate: new Date('2026-12-22T00:00:00.000Z') as never });
+
+    await taskService.update('task-1', 'user-1', 'proj-1', { dueDate: null });
+
+    expect(activityRepository.create).toHaveBeenCalledWith(expect.objectContaining({
+      metadata: expect.objectContaining({ changes: expect.objectContaining({ dueDate: { from: '2026-12-22', to: null } }) }),
+    }));
   });
 
   it('throws 404 and changes nothing when the task is not in the project', async () => {

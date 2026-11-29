@@ -1,4 +1,4 @@
-<div class="page">
+<div class="page" [class.page--board]="activeTab === 'board'">
   @if (projectService.selected(); as project) {
     <header class="page-header">
       <div>

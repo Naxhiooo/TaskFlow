@@ -12,7 +12,8 @@
       </div>
     }
 
-    <form [formGroup]="form" (ngSubmit)="submit()" class="modal-body" novalidate>
+    <div class="modal-body">
+    <form [formGroup]="form" (ngSubmit)="submit()" class="modal-form" novalidate>
 
       <!-- Título -->
       <div class="form-group">
@@ -106,7 +107,7 @@
       <!-- Fecha -->
       <div class="form-group">
         <label>Fecha límite</label>
-        <input type="date" formControlName="dueDate" />
+        <input type="date" formControlName="dueDate" max="9999-12-31" />
       </div>
 
       <!-- Etiquetas -->
@@ -195,13 +196,16 @@
         }
       </div>
 
-      <!-- Comentarios (solo en modo edición) -->
+    </form>
+
+      <!-- Comentarios (solo en modo edición). Fuera del formulario de la tarea a propósito: un formulario
+           dentro de otro le pasa su submit, y comentar guardaba la tarea y cerraba el modal. -->
       @if (isEdit) {
         <div class="modal-divider"></div>
         <app-task-comments [projectId]="projectId" [taskId]="task!.id" [members]="members" />
       }
 
-    </form>
+    </div>
 
     <div class="modal-footer">
       @if (isEdit && canDelete) {

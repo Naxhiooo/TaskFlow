@@ -18,8 +18,8 @@
               <span class="comment-author">{{ comment.author?.name }}</span>
               <span class="comment-date">{{ comment.createdAt | dateFormat:'relative' }}</span>
               @if (isOwn(comment) && editingId() !== comment.id) {
-                <button class="btn-icon" (click)="startEdit(comment)" title="Editar">✏️</button>
-                <button class="btn-icon danger" (click)="delete(comment.id)" title="Eliminar">✕</button>
+                <button type="button" class="btn-icon" (click)="startEdit(comment)" title="Editar">✏️</button>
+                <button type="button" class="btn-icon danger" (click)="delete(comment.id)" title="Eliminar">✕</button>
               }
             </div>
             @if (editingId() === comment.id) {
@@ -31,6 +31,9 @@
                   (input)="editContent.set($any($event.target).value)"
                   (keydown.escape)="cancelEdit()"
                   (keydown.control.enter)="saveEdit(comment)"></textarea>
+                @if (editError()) {
+                  <span class="field-error">{{ editError() }}</span>
+                }
                 <div class="comment-edit-actions">
                   <button class="btn btn-ghost btn-sm" type="button" (click)="cancelEdit()">Cancelar</button>
                   <button class="btn btn-primary btn-sm" type="button" [disabled]="saving()" (click)="saveEdit(comment)">
