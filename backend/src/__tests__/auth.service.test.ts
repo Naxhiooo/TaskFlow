@@ -102,6 +102,7 @@ describe('authService.login', () => {
     expect(result.user.email).toBe(mockUser.email);
     expect(result.user.provider).toBe('LOCAL');
     expect(result.user).not.toHaveProperty('passwordHash');
+    expect(result.user.hasPassword).toBe(true);
     expect(result.tokens.accessToken).toBe('mock-access-token');
     expect(result.tokens.refreshToken).toBe('mock-refresh-token');
     expect(userRepository.saveRefreshToken).toHaveBeenCalledTimes(1);
@@ -288,7 +289,7 @@ describe('authService.oauthLogin', () => {
   it('refuses to link or create an account through an address the provider has not verified', async () => {
     await expect(authService.oauthLogin({ ...google, emailVerified: false }))
       .rejects.toThrow(new AppError(OAUTH_UNVERIFIED_EMAIL, 403));
-    expect(userRepository.findByEmail).not.toHaveBeenCalled();
+    expect(userRepository.findByEmailAnyCase).not.toHaveBeenCalled();
     expect(userRepository.linkOAuthProvider).not.toHaveBeenCalled();
     expect(userRepository.createOAuth).not.toHaveBeenCalled();
   });
@@ -303,7 +304,7 @@ describe('authService.oauthLogin', () => {
   });
 
   it('drops the password and name of an unverified local account it adopts, and its pending links', async () => {
-    (userRepository.findByEmail as jest.Mock).mockResolvedValue({ ...mockUser, emailVerified: false });
+    (userRepository.findByEmailAnyCase as jest.Mock).mockResolvedValue({ ...mockUser, emailVerified: false });
 
     await authService.oauthLogin(google);
 
@@ -313,7 +314,7 @@ describe('authService.oauthLogin', () => {
   });
 
   it('keeps the password of a verified local account it links, but ends its other sessions', async () => {
-    (userRepository.findByEmail as jest.Mock).mockResolvedValue(mockUser);
+    (userRepository.findByEmailAnyCase as jest.Mock).mockResolvedValue(mockUser);
 
     await authService.oauthLogin(google);
 
@@ -322,8 +323,16 @@ describe('authService.oauthLogin', () => {
     expect(verificationRepository.deleteByUserId).not.toHaveBeenCalled();
   });
 
+  it('keeps the avatar the user chose when linking: the provider avatar is only a default', async () => {
+    (userRepository.findByEmailAnyCase as jest.Mock).mockResolvedValue({ ...mockUser, avatarUrl: 'http://localhost:3000/uploads/avatars/mio.png' });
+
+    await authService.oauthLogin({ ...google, avatarUrl: 'https://avatars.example/gh.png' });
+
+    expect(userRepository.linkOAuthProvider).toHaveBeenCalledWith(mockUser.id, 'GOOGLE', 'g-123', null, {});
+  });
+
   it('creates an account when no one has that address', async () => {
-    (userRepository.findByEmail as jest.Mock).mockResolvedValue(null);
+    (userRepository.findByEmailAnyCase as jest.Mock).mockResolvedValue(null);
 
     await authService.oauthLogin(google);
 

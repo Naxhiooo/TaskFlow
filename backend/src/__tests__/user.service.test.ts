@@ -49,6 +49,23 @@ describe('userService.changePassword', () => {
     expect(userRepository.deleteAllRefreshTokens).toHaveBeenCalledWith('user-1');
   });
 
+  it('lets a local account linked to Google or GitHub change its password', async () => {
+    (userRepository.findById as jest.Mock).mockResolvedValue({ id: 'user-1', provider: 'GITHUB', passwordHash: 'old-hash' });
+    (comparePassword as jest.Mock).mockResolvedValue(true);
+
+    await userService.changePassword('user-1', { currentPassword: 'vieja', newPassword: 'Nueva12345' });
+
+    expect(userRepository.update).toHaveBeenCalledWith('user-1', { passwordHash: 'new-hash' });
+  });
+
+  it('refuses an account that has no password', async () => {
+    (userRepository.findById as jest.Mock).mockResolvedValue({ id: 'user-1', provider: 'GOOGLE', passwordHash: null });
+
+    await expect(userService.changePassword('user-1', { currentPassword: 'x', newPassword: 'Nueva12345' }))
+      .rejects.toMatchObject({ statusCode: 400 });
+    expect(userRepository.update).not.toHaveBeenCalled();
+  });
+
   it('changes nothing when the current password is wrong', async () => {
     (comparePassword as jest.Mock).mockResolvedValue(false);
 

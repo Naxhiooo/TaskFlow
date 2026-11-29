@@ -9,6 +9,7 @@ import {
 } from '../../../shared/interfaces/project.interface';
 import { IApiResponse } from '../../../shared/interfaces/api-response.interface';
 import { environment } from '../../../../environments/environment';
+import { inlineErrors } from '../../../core/interceptors/error.interceptor';
 
 @Injectable({ providedIn: 'root' })
 export class ProjectService {
@@ -70,8 +71,18 @@ export class ProjectService {
     );
   }
 
+  // The member list shows these errors itself (inlineErrors).
   inviteMember(projectId: string, dto: IInviteMemberRequest) {
-    return this.http.post(`${this.url}/${projectId}/members`, dto);
+    return this.http.post<IApiResponse<{ emailSent: boolean }>>(`${this.url}/${projectId}/members`, dto, { context: inlineErrors() });
+  }
+
+  cancelInvitation(projectId: string, invitationId: string) {
+    return this.http.delete(`${this.url}/${projectId}/invitations/${invitationId}`, { context: inlineErrors() });
+  }
+
+  /** Sends the invitation email again, with another 7 days to accept it. */
+  resendInvitation(projectId: string, invitationId: string) {
+    return this.http.post(`${this.url}/${projectId}/invitations/${invitationId}/resend`, {}, { context: inlineErrors() });
   }
 
   removeMember(projectId: string, userId: string) {

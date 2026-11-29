@@ -34,8 +34,9 @@ const getRefreshExpiry = (): Date => {
 };
 
 // The user as the SPA keeps it after signing in (it needs `provider` to show the password settings).
-const publicUser = (user: Pick<User, 'id' | 'name' | 'email' | 'avatarUrl' | 'provider' | 'createdAt'>): IUserPublic => ({
-  id: user.id, name: user.name, email: user.email, avatarUrl: user.avatarUrl, provider: user.provider, createdAt: user.createdAt,
+const publicUser = (user: Pick<User, 'id' | 'name' | 'email' | 'avatarUrl' | 'provider' | 'createdAt' | 'passwordHash'>): IUserPublic => ({
+  id: user.id, name: user.name, email: user.email, avatarUrl: user.avatarUrl, provider: user.provider,
+  hasPassword: user.passwordHash !== null, createdAt: user.createdAt,
 });
 
 export const authService = {
@@ -133,13 +134,14 @@ export const authService = {
       throw new AppError('Este enlace ya no es válido. Usa el del último correo que recibiste o regístrate de nuevo.', 400);
     }
 
+    // Already the public fields (with hasPassword).
     const user = await userRepository.findPublicById(record.userId);
     if (!user) throw new AppError('User not found', 404);
 
     const tokens = buildTokens(user.id, user.email);
     await userRepository.saveRefreshToken(user.id, tokens.refreshToken, getRefreshExpiry());
 
-    return { user: publicUser(user), tokens };
+    return { user, tokens };
   },
 
   getMe: async (userId: string) => {
@@ -163,7 +165,7 @@ export const authService = {
       if (!dto.email || !dto.emailVerified) throw new AppError(OAUTH_UNVERIFIED_EMAIL, 403);
 
       // Puede que ya exista por email (cuenta local) — vinculamos el provider
-      const existing = await userRepository.findByEmail(dto.email);
+      const existing = await userRepository.findByEmailAnyCase(dto.email);
       if (existing) {
         // The owner of the address has just proved it through the provider: end every other session.
         await userRepository.deleteAllRefreshTokens(existing.id);
@@ -171,7 +173,8 @@ export const authService = {
         // If the account was never verified, whoever registered it may not own the address: drop the
         // password and name they chose, and the pending verification links.
         const unverified = !existing.emailVerified;
-        user = await userRepository.linkOAuthProvider(existing.id, dto.provider, dto.providerId, dto.avatarUrl,
+        // The avatar the user chose stays; the provider's is only a default.
+        user = await userRepository.linkOAuthProvider(existing.id, dto.provider, dto.providerId, existing.avatarUrl ? null : dto.avatarUrl,
           unverified ? { dropPassword: true, name: dto.name } : {});
         if (unverified) await verificationRepository.deleteByUserId(existing.id);
       } else {

@@ -54,8 +54,8 @@
       </div>
     </div>
 
-    <!-- ── Cambiar contraseña (solo LOCAL) ────────────── -->
-    @if (isLocal()) {
+    <!-- ── Cambiar contraseña (cuentas con contraseña) ── -->
+    @if (hasPassword()) {
       <div class="profile-section">
         <div class="profile-section-header">
           <h2 class="profile-section-title">Contraseña</h2>

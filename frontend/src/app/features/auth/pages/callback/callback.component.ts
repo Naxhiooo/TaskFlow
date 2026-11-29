@@ -6,6 +6,7 @@ import { AuthService } from '../../services/auth.service';
 
 const ERROR_MESSAGES: Record<string, string> = {
   unverified_email: 'Tu cuenta de Google o GitHub no tiene un correo verificado. Verifícalo allí y vuelve a intentarlo.',
+  rate_limited:     'Demasiados intentos seguidos. Espera unos minutos e inténtalo de nuevo.',
 };
 
 @Component({

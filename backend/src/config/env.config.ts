@@ -2,6 +2,16 @@ import * as dotenv from 'dotenv';
 
 dotenv.config();
 
+// Express "trust proxy": how many proxies are in front (a number), true, or their addresses
+// ("loopback, 10.0.0.0/8"). Behind a proxy and without it, every user has the proxy's IP, and shares
+// its rate-limit counters.
+const trustProxy = (value = ''): boolean | number | string => {
+  const v = value.trim();
+  if (v === '' || v === 'false') return false;
+  if (v === 'true') return true;
+  return /^\d+$/.test(v) ? Number(v) : v;
+};
+
 export const env = {
   node: process.env.NODE_ENV ?? 'development',
   port: Number(process.env.PORT ?? 3000),
@@ -33,6 +43,16 @@ export const env = {
 
   cors: {
     frontendUrl: process.env.FRONTEND_URL ?? 'http://localhost:4200',
+  },
+
+  trustProxy: trustProxy(process.env.TRUST_PROXY),
+
+  // Requests per window: `max` for each signed-in user (or IP, when anonymous), `authMax` for each
+  // sign-in, registration, verification and password-change counter.
+  rateLimit: {
+    windowMs: Number(process.env.RATE_LIMIT_WINDOW_MS ?? 15 * 60 * 1000),
+    max:      Number(process.env.RATE_LIMIT_MAX ?? 600),
+    authMax:  Number(process.env.AUTH_RATE_LIMIT_MAX ?? 10),
   },
 
   smtp: {

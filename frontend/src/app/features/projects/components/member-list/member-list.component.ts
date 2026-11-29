@@ -2,7 +2,7 @@ import { Component, Input, computed, signal } from '@angular/core';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { LowerCasePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { IProject } from '../../../../shared/interfaces/project.interface';
+import { IProject, IProjectInvitation } from '../../../../shared/interfaces/project.interface';
 import { ProjectService } from '../../services/project.service';
 import { AuthService } from '../../../auth/services/auth.service';
 import { InitialsPipe } from '../../../../shared/pipes/initials.pipe';
@@ -23,6 +23,8 @@ export class MemberListComponent {
   readonly inviteLoading = signal(false);
   readonly inviteError   = signal('');
   readonly inviteSuccess = signal('');
+  /** The invitation being cancelled or sent again. */
+  readonly busyInvite    = signal<string | null>(null);
 
   readonly canManageMembers = computed(() => {
     const uid  = this.auth.currentUser()?.id;
@@ -49,18 +51,77 @@ export class MemberListComponent {
     this.inviteLoading.set(true);
 
     this.projectService.inviteMember(this.project.id, this.inviteForm.value).subscribe({
-      next: () => {
+      next: (res) => {
         this.inviteLoading.set(false);
-        this.inviteSuccess.set('Invitación enviada correctamente.');
+        this.inviteSuccess.set(res.data?.emailSent === false
+          ? 'Invitación creada. No se pudo enviar el correo, pero la persona la verá en sus notificaciones.'
+          : 'Invitación enviada correctamente.');
         this.inviteForm.reset();
         this.projectService.loadById(this.project.id).subscribe();
         setTimeout(() => this.inviteSuccess.set(''), 4000);
       },
       error: (err: HttpErrorResponse) => {
         this.inviteLoading.set(false);
-        this.inviteError.set(err.error?.message ?? 'No se pudo enviar la invitación.');
+        this.inviteError.set(err.status === 0
+          ? 'No hay conexión con el servidor. Inténtalo de nuevo.'
+          : err.error?.message ?? 'No se pudo enviar la invitación.');
       },
     });
+  }
+
+  isExpired(invite: IProjectInvitation): boolean {
+    return new Date(invite.expiresAt).getTime() <= Date.now();
+  }
+
+  expiryLabel(invite: IProjectInvitation): string {
+    if (this.isExpired(invite)) return 'Invitación vencida';
+    return `Vence el ${new Date(invite.expiresAt).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}`;
+  }
+
+  /** Like sending them, only the owner manages invitations as ADMIN. */
+  canManageInvite(invite: IProjectInvitation): boolean {
+    if (!this.canManageMembers()) return false;
+    if (invite.role !== 'ADMIN') return true;
+    const uid = this.auth.currentUser()?.id;
+    return this.project?.members?.some((m) => m.userId === uid && m.role === 'OWNER') ?? false;
+  }
+
+  resend(invite: IProjectInvitation): void {
+    this.busyInvite.set(invite.id);
+    this.projectService.resendInvitation(this.project.id, invite.id).subscribe({
+      next: () => {
+        this.busyInvite.set(null);
+        this.toast.success(`Invitación reenviada a ${invite.email}.`);
+        this.projectService.loadById(this.project.id).subscribe();
+      },
+      error: (err: HttpErrorResponse) => this.inviteActionFailed(err, 'No se pudo reenviar la invitación.'),
+    });
+  }
+
+  async cancel(invite: IProjectInvitation): Promise<void> {
+    const confirmed = await this.confirm.confirm({
+      title:        'Cancelar invitación',
+      message:      `¿Cancelar la invitación de "${invite.email}"? El enlace que recibió dejará de funcionar.`,
+      confirmLabel: 'Cancelar invitación',
+    });
+    if (!confirmed) return;
+    this.busyInvite.set(invite.id);
+    this.projectService.cancelInvitation(this.project.id, invite.id).subscribe({
+      next: () => {
+        this.busyInvite.set(null);
+        this.toast.success('Invitación cancelada.');
+        this.projectService.loadById(this.project.id).subscribe();
+      },
+      error: (err: HttpErrorResponse) => this.inviteActionFailed(err, 'No se pudo cancelar la invitación.'),
+    });
+  }
+
+  // These requests show their errors here (inlineErrors): the API's messages for them are in Spanish.
+  private inviteActionFailed(err: HttpErrorResponse, fallback: string): void {
+    this.busyInvite.set(null);
+    this.toast.error(err.status === 0 ? 'No hay conexión con el servidor. Inténtalo de nuevo.' : err.error?.message ?? fallback);
+    // Accepted, declined or cancelled meanwhile: show the list as it is now.
+    if (err.status === 404) this.projectService.loadById(this.project.id).subscribe();
   }
 
   async remove(userId: string, memberName: string): Promise<void> {

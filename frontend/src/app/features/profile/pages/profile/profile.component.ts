@@ -26,7 +26,8 @@ export class ProfileComponent {
   passwordMsg     = signal<{ text: string; ok: boolean } | null>(null);
 
   readonly user    = computed(() => this.auth.currentUser());
-  readonly isLocal = computed(() => this.user()?.provider === 'LOCAL');
+  // Not the provider: a local account linked to Google or GitHub keeps its password and can change it.
+  readonly hasPassword = computed(() => !!this.user()?.hasPassword);
   readonly passError = computed(() => {
     const np = this.newPassword();
     const cp = this.confirmPassword();

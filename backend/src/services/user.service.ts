@@ -41,8 +41,9 @@ export const userService = {
   ) => {
     const user = await userRepository.findById(userId);
     if (!user) throw new AppError('Usuario no encontrado', 404);
-    if (user.provider !== 'LOCAL' || !user.passwordHash) {
-      throw new AppError('Tu cuenta usa inicio de sesión social. No puedes cambiar la contraseña.', 400);
+    // A local account linked to Google or GitHub keeps its password, and can change it.
+    if (!user.passwordHash) {
+      throw new AppError('Tu cuenta no tiene contraseña: entras con Google o GitHub.', 400);
     }
 
     const valid = await comparePassword(dto.currentPassword, user.passwordHash);

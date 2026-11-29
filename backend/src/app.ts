@@ -14,6 +14,9 @@ import router from './routes/index';
 
 const app = express();
 
+// So req.ip is the user's address behind a reverse proxy (TRUST_PROXY), which the rate limits count by.
+app.set('trust proxy', env.trustProxy);
+
 // ── Security ────────────────────────────────────────
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors({ origin: env.cors.frontendUrl, credentials: true }));

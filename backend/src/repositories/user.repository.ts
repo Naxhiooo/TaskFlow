@@ -2,20 +2,31 @@ import { AuthProvider } from '@prisma/client';
 import { prisma } from '../config/database.config';
 import { ICreateUserDto } from '../interfaces/user.interface';
 
-// What the API may show about a user: never the password hash or the provider's user ID.
+// What the API may show about a user: never the password hash or the provider's user ID. The hash is
+// read only to tell whether the account has a password (hasPassword), and it does not leave this file.
 const publicSelect = {
-  id: true, name: true, email: true, avatarUrl: true, provider: true, createdAt: true,
+  id: true, name: true, email: true, avatarUrl: true, provider: true, createdAt: true, passwordHash: true,
 } as const;
+
+const toPublic = <T extends { passwordHash: string | null }>({ passwordHash, ...user }: T) =>
+  ({ ...user, hasPassword: passwordHash !== null });
 
 export const userRepository = {
   findById: (id: string) =>
     prisma.user.findUnique({ where: { id } }),
 
-  findPublicById: (id: string) =>
-    prisma.user.findUnique({ where: { id }, select: publicSelect }),
+  findPublicById: async (id: string) => {
+    const user = await prisma.user.findUnique({ where: { id }, select: publicSelect });
+    return user && toPublic(user);
+  },
 
   findByEmail: (email: string) =>
     prisma.user.findUnique({ where: { email } }),
+
+  /** The exact address first; otherwise the same one in other capitals (accounts from before addresses were lowercased). */
+  findByEmailAnyCase: async (email: string) =>
+    (await prisma.user.findUnique({ where: { email } }))
+      ?? prisma.user.findFirst({ where: { email: { equals: email, mode: 'insensitive' } }, orderBy: { createdAt: 'asc' } }),
 
   create: (data: ICreateUserDto & { passwordHash: string }) =>
     prisma.user.create({
@@ -27,8 +38,8 @@ export const userRepository = {
     }),
 
   // Returns only the public fields, so the result can be sent back to the client as is.
-  update: (id: string, data: Partial<{ name: string; avatarUrl: string; emailVerified: boolean; passwordHash: string }>) =>
-    prisma.user.update({ where: { id }, data, select: publicSelect }),
+  update: async (id: string, data: Partial<{ name: string; avatarUrl: string; emailVerified: boolean; passwordHash: string }>) =>
+    toPublic(await prisma.user.update({ where: { id }, data, select: publicSelect })),
 
   // Registering again over an account that was never verified replaces its name and password: nothing
   // proves that the address belongs to whoever registered it first. Matches nothing (count 0) if the

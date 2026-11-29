@@ -4,6 +4,9 @@ import { projectRepository } from '../repositories/project.repository';
 import { activityRepository } from '../repositories/activity.repository';
 import { userRepository } from '../repositories/user.repository';
 import { invitationRepository } from '../repositories/invitation.repository';
+import { notificationRepository } from '../repositories/notification.repository';
+import { emailService } from '../services/email.service';
+import { notificationService } from '../services/notification.service';
 import { AppError } from '../middlewares/error.middleware';
 
 // ── Mocks ──────────────────────────────────────────────────────────────
@@ -11,6 +14,7 @@ jest.mock('../repositories/project.repository');
 jest.mock('../repositories/activity.repository');
 jest.mock('../repositories/user.repository');
 jest.mock('../repositories/invitation.repository');
+jest.mock('../repositories/notification.repository');
 jest.mock('../services/email.service');
 jest.mock('../services/notification.service');
 
@@ -81,7 +85,8 @@ describe('projectService.inviteMember', () => {
       (roleOf[userId] ? { userId, role: roleOf[userId] } : null));
     (userRepository.findByEmail as jest.Mock).mockResolvedValue(invitee);
     (userRepository.findById as jest.Mock).mockResolvedValue({ id: OWNER_ID, name: 'Dueña' });
-    (invitationRepository.findPendingByEmail as jest.Mock).mockResolvedValue(null);
+    (invitationRepository.findActiveByProjectAndEmail as jest.Mock).mockResolvedValue(null);
+    (emailService.sendInvitationEmail as jest.Mock).mockResolvedValue(undefined);
     (projectRepository.findById as jest.Mock).mockResolvedValue({ id: PROJECT, name: 'Web', members: [] });
     (invitationRepository.create as jest.Mock).mockImplementation(async (projectId: string, email: string, role: Role) => ({
       id: 'inv-1', token: 'secreto', projectId, email, role, status: 'PENDING', expiresAt: new Date(), createdAt: new Date(),
@@ -117,6 +122,26 @@ describe('projectService.inviteMember', () => {
     expect(activityRepository.create).toHaveBeenCalledWith(expect.objectContaining({
       action: 'member.invited', entityId: invitee.id, metadata: { role: Role.MEMBER },
     }));
+  });
+
+  it('only a pending, unexpired invitation to this project blocks a new one; expired ones are replaced', async () => {
+    await projectService.inviteMember(PROJECT, ADMIN_ID, { email: invitee.email });
+
+    expect(invitationRepository.findActiveByProjectAndEmail).toHaveBeenCalledWith(PROJECT, invitee.email);
+    expect(invitationRepository.deleteExpired).toHaveBeenCalledWith(PROJECT, invitee.email);
+
+    (invitationRepository.findActiveByProjectAndEmail as jest.Mock).mockResolvedValue({ id: 'inv-0' });
+    await expect(projectService.inviteMember(PROJECT, ADMIN_ID, { email: invitee.email }))
+      .rejects.toThrow(new AppError('Ya hay una invitación pendiente para este correo.', 409));
+  });
+
+  it('keeps the invitation when the email fails: the invitee still gets it in their notifications', async () => {
+    (emailService.sendInvitationEmail as jest.Mock).mockRejectedValue(new Error('SMTP down'));
+
+    const result = await projectService.inviteMember(PROJECT, ADMIN_ID, { email: invitee.email });
+
+    expect(result).toEqual(expect.objectContaining({ id: 'inv-1', emailSent: false }));
+    expect(notificationService.send).toHaveBeenCalledWith(expect.objectContaining({ userId: invitee.id, type: 'project.invited' }));
   });
 });
 
@@ -169,5 +194,58 @@ describe('projectService.removeMember', () => {
     await projectService.removeMember(PROJECT, 'owner-1', 'member-1');
 
     expect(projectRepository.removeMember).toHaveBeenCalledWith(PROJECT, 'member-1', 'ex@test.dev');
+  });
+});
+
+describe('projectService.cancelInvitation and resendInvitation', () => {
+  const pending = { id: 'inv-1', token: 'secreto', projectId: PROJECT, email: 'nueva@test.dev', role: Role.MEMBER, status: 'PENDING' };
+
+  beforeEach(() => {
+    (invitationRepository.findPendingInProject as jest.Mock).mockResolvedValue(pending);
+    (projectRepository.findMember as jest.Mock).mockResolvedValue({ role: Role.ADMIN });
+    (projectRepository.findById as jest.Mock).mockResolvedValue({ id: PROJECT, name: 'Web' });
+    (userRepository.findById as jest.Mock).mockResolvedValue({ id: 'admin-1', name: 'Ana' });
+    (emailService.sendInvitationEmail as jest.Mock).mockResolvedValue(undefined);
+    (invitationRepository.extend as jest.Mock).mockResolvedValue({ ...pending, expiresAt: new Date() });
+  });
+
+  it('cancelling deletes the invitation and the notification that offered it', async () => {
+    await projectService.cancelInvitation(PROJECT, 'admin-1', 'inv-1');
+
+    expect(invitationRepository.findPendingInProject).toHaveBeenCalledWith('inv-1', PROJECT);
+    expect(invitationRepository.delete).toHaveBeenCalledWith('inv-1');
+    expect(notificationRepository.deleteForInvitation).toHaveBeenCalledWith('inv-1');
+  });
+
+  it('answers 404 for an invitation that is not pending in this project', async () => {
+    (invitationRepository.findPendingInProject as jest.Mock).mockResolvedValue(null);
+
+    await expect(projectService.cancelInvitation(PROJECT, 'admin-1', 'inv-x')).rejects.toMatchObject({ statusCode: 404 });
+    await expect(projectService.resendInvitation(PROJECT, 'admin-1', 'inv-x')).rejects.toMatchObject({ statusCode: 404 });
+    expect(invitationRepository.delete).not.toHaveBeenCalled();
+  });
+
+  it('lets only the owner cancel or resend an invitation as ADMIN', async () => {
+    (invitationRepository.findPendingInProject as jest.Mock).mockResolvedValue({ ...pending, role: Role.ADMIN });
+
+    await expect(projectService.cancelInvitation(PROJECT, 'admin-1', 'inv-1')).rejects.toMatchObject({ statusCode: 403 });
+    await expect(projectService.resendInvitation(PROJECT, 'admin-1', 'inv-1')).rejects.toMatchObject({ statusCode: 403 });
+    expect(invitationRepository.delete).not.toHaveBeenCalled();
+    expect(emailService.sendInvitationEmail).not.toHaveBeenCalled();
+  });
+
+  it('resending sends the same link again, then gives it another 7 days, and never returns the token', async () => {
+    const result = await projectService.resendInvitation(PROJECT, 'admin-1', 'inv-1');
+
+    expect(emailService.sendInvitationEmail).toHaveBeenCalledWith('nueva@test.dev', 'Ana', 'Web', 'secreto');
+    expect(invitationRepository.extend).toHaveBeenCalledWith('inv-1');
+    expect(result).not.toHaveProperty('token');
+  });
+
+  it('a resend whose email fails changes nothing and says so', async () => {
+    (emailService.sendInvitationEmail as jest.Mock).mockRejectedValue(new Error('SMTP down'));
+
+    await expect(projectService.resendInvitation(PROJECT, 'admin-1', 'inv-1')).rejects.toMatchObject({ statusCode: 502 });
+    expect(invitationRepository.extend).not.toHaveBeenCalled();
   });
 });
