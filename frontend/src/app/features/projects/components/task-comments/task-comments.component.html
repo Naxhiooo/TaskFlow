@@ -8,6 +8,8 @@
 
   @if (commentService.loading()) {
     <div class="comments-loading">Cargando comentarios...</div>
+  } @else if (loadFailed()) {
+    <app-load-error message="No se pudieron cargar los comentarios." (retry)="load()" />
   } @else {
     <div class="comments-list">
       @for (comment of commentService.comments(); track comment.id) {

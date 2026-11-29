@@ -7,6 +7,8 @@ import { ProjectService } from '../../services/project.service';
 import { AuthService } from '../../../auth/services/auth.service';
 import { InitialsPipe } from '../../../../shared/pipes/initials.pipe';
 import { ConfirmDialogService } from '../../../../shared/services/confirm-dialog.service';
+import { ToastService } from '../../../../core/services/toast.service';
+import { isReportedGlobally } from '../../../../core/interceptors/error.interceptor';
 
 @Component({
   selector: 'app-member-list',
@@ -33,6 +35,7 @@ export class MemberListComponent {
     private auth:           AuthService,
     private fb:             FormBuilder,
     private confirm:        ConfirmDialogService,
+    private toast:          ToastService,
   ) {
     this.inviteForm = this.fb.group({
       email: ['', [Validators.required, Validators.email]],
@@ -69,6 +72,15 @@ export class MemberListComponent {
     if (!confirmed) return;
     this.projectService.removeMember(this.project.id, userId).subscribe({
       next: () => this.projectService.loadById(this.project.id).subscribe(),
+      error: (err: HttpErrorResponse) => {
+        if (isReportedGlobally(err)) return;
+        if (err.status === 404) {
+          this.toast.error('Esa persona ya no es miembro del proyecto.');
+          this.projectService.loadById(this.project.id).subscribe();
+          return;
+        }
+        this.toast.error(err.status === 403 ? 'No tienes permiso para remover miembros.' : 'No se pudo remover al miembro.');
+      },
     });
   }
 }

@@ -1,12 +1,14 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../config/database.config';
 import { sendSuccess } from '../utils/response.utils';
+import { activityRepository } from '../repositories/activity.repository';
+
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const statsController = {
   getProjectStats: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { projectId } = req.params;
-      const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
       const [tasks, members] = await Promise.all([
         prisma.task.findMany({
@@ -23,13 +25,18 @@ export const statsController = {
       const tasksByStatus: Record<string, number> = {};
       // Tasks by priority
       const tasksByPriority: Record<string, number> = {};
-      let completedThisWeek = 0;
 
       for (const task of tasks) {
         tasksByStatus[task.status]     = (tasksByStatus[task.status]     ?? 0) + 1;
         tasksByPriority[task.priority] = (tasksByPriority[task.priority] ?? 0) + 1;
-        if (task.status === 'DONE' && task.updatedAt >= weekAgo) completedThisWeek++;
       }
+
+      // Completed in the last 7 days: DONE now and moved there (or created there) within the window. The
+      // activity log says when; updatedAt would also count any later edit or move of a finished task.
+      const doneIds = tasks.filter((task) => task.status === 'DONE').map((task) => task.id);
+      const completedLast7Days = (await activityRepository.completedTaskIdsSince(
+        projectId, doneIds, new Date(Date.now() - SEVEN_DAYS_MS),
+      )).length;
 
       // Workload per member
       const workloadMap: Record<string, { name: string; avatarUrl: string | null; activeTasks: number; totalTasks: number }> = {};
@@ -52,7 +59,7 @@ export const statsController = {
 
       sendSuccess(res, {
         totalTasks: tasks.length,
-        completedThisWeek,
+        completedLast7Days,
         tasksByStatus,
         tasksByPriority,
         memberWorkload,

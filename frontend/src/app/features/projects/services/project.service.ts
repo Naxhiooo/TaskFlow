@@ -1,6 +1,6 @@
 import { Injectable, signal } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-import { tap } from 'rxjs';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { EMPTY, catchError, finalize, tap } from 'rxjs';
 import {
   IProject,
   ICreateProjectRequest,
@@ -17,22 +17,30 @@ export class ProjectService {
   projects  = signal<IProject[]>([]);
   selected  = signal<IProject | null>(null);
   loading   = signal(false);
+  /** Loading the list failed. */
+  readonly loadError = signal(false);
+  /** Loading `selected` failed: the HTTP status (0 without a connection), or null. */
+  readonly selectedError = signal<number | null>(null);
 
   constructor(private http: HttpClient) {}
 
+  // A failed load ends in loadError / selectedError, which the views show with a way to retry; the
+  // caller gets no error.
   loadAll() {
     this.loading.set(true);
+    this.loadError.set(false);
     return this.http.get<IApiResponse<IProject[]>>(this.url).pipe(
-      tap((res) => {
-        this.projects.set(res.data ?? []);
-        this.loading.set(false);
-      })
+      tap((res) => this.projects.set(res.data ?? [])),
+      catchError(() => { this.loadError.set(true); return EMPTY; }),
+      finalize(() => this.loading.set(false)),
     );
   }
 
   loadById(id: string) {
+    this.selectedError.set(null);
     return this.http.get<IApiResponse<IProject>>(`${this.url}/${id}`).pipe(
-      tap((res) => this.selected.set(res.data ?? null))
+      tap((res) => this.selected.set(res.data ?? null)),
+      catchError((err: HttpErrorResponse) => { this.selectedError.set(err.status); return EMPTY; }),
     );
   }
 

@@ -6,6 +6,7 @@ import { CommentService } from '../../services/comment.service';
 import { TaskService } from '../../services/task.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { isReportedGlobally } from '../../../../core/interceptors/error.interceptor';
+import { LoadErrorComponent } from '../../../../shared/components/load-error/load-error.component';
 import { AuthService } from '../../../auth/services/auth.service';
 import { DateFormatPipe } from '../../../../shared/pipes/date-format.pipe';
 import { InitialsPipe } from '../../../../shared/pipes/initials.pipe';
@@ -16,7 +17,7 @@ import { IProjectMember } from '../../../../shared/interfaces/project.interface'
 @Component({
   selector: 'app-task-comments',
   standalone: true,
-  imports: [ReactiveFormsModule, SlicePipe, DateFormatPipe, InitialsPipe],
+  imports: [ReactiveFormsModule, SlicePipe, DateFormatPipe, InitialsPipe, LoadErrorComponent],
   templateUrl: './task-comments.component.html',
 })
 export class TaskCommentsComponent implements OnInit, OnDestroy {
@@ -32,6 +33,7 @@ export class TaskCommentsComponent implements OnInit, OnDestroy {
   readonly editContent = signal('');
   readonly saving      = signal(false);
   readonly editError   = signal('');
+  readonly loadFailed  = signal(false);
 
   // @mention state
   readonly mentionQuery  = signal('');
@@ -59,9 +61,18 @@ export class TaskCommentsComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    this.load();
+  }
+
+  load(): void {
+    this.loadFailed.set(false);
     // A task deleted meanwhile (or one that is not part of this project) answers 404: show no comments.
+    // Any other failure says so, with a way to retry.
     this.commentService.loadByTask(this.projectId, this.taskId).subscribe({
-      error: () => this.commentService.clear(),
+      error: (err: HttpErrorResponse) => {
+        this.commentService.clear();
+        if (err.status !== 404) this.loadFailed.set(true);
+      },
     });
   }
 

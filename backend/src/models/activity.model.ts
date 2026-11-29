@@ -28,6 +28,8 @@ const activitySchema = new Schema<IActivityDocument>(
   {
     timestamps: { createdAt: 'createdAt', updatedAt: false },
     versionKey: false,
+    // Mongoose drops empty objects by default, so `metadata: {}` would be stored as no metadata at all.
+    minimize: false,
   }
 );
 

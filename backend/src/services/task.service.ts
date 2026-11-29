@@ -70,7 +70,8 @@ export const taskService = {
     await activityRepository.create({
       action: 'task.created', projectId,
       userId: creatorId, entityId: task.id, entityType: 'task',
-      metadata: { title: task.title },
+      // The status too: a task created straight into DONE counts as completed then (stats).
+      metadata: { title: task.title, status: task.status },
     });
 
     const newAssignees = (dto.assigneeIds ?? []).filter((id) => id !== creatorId);

@@ -4,21 +4,28 @@ import { DateFormatPipe } from '../../../../shared/pipes/date-format.pipe';
 import { InitialsPipe } from '../../../../shared/pipes/initials.pipe';
 import { IActivity } from '../../../../shared/interfaces/activity.interface';
 import { formatDateOnly } from '../../../../shared/utils/date-only.utils';
+import { ToastService } from '../../../../core/services/toast.service';
+import { isReportedGlobally } from '../../../../core/interceptors/error.interceptor';
+import { LoadErrorComponent } from '../../../../shared/components/load-error/load-error.component';
 
 type Changes = Record<string, { from: unknown; to: unknown }>;
 
 @Component({
   selector: 'app-activity-feed',
   standalone: true,
-  imports: [DateFormatPipe, InitialsPipe],
+  imports: [DateFormatPipe, InitialsPipe, LoadErrorComponent],
   templateUrl: './activity-feed.component.html',
 })
 export class ActivityFeedComponent implements OnInit, OnDestroy {
   @Input() projectId!: string;
 
-  constructor(public activityService: ActivityService) {}
+  constructor(public activityService: ActivityService, private toast: ToastService) {}
 
   ngOnInit(): void {
+    this.reload();
+  }
+
+  reload(): void {
     this.activityService.reset();
     this.activityService.load(this.projectId).subscribe();
   }
@@ -32,7 +39,17 @@ export class ActivityFeedComponent implements OnInit, OnDestroy {
   }
 
   exportCsv(): void {
-    this.activityService.exportCsv(this.projectId);
+    this.activityService.exportCsv(this.projectId).subscribe({
+      error: (err: unknown) => {
+        if (!isReportedGlobally(err)) this.toast.error('No se pudo exportar la actividad.');
+      },
+    });
+  }
+
+  /** The task title, or the member's name, the entry is about. */
+  entityName(item: IActivity): string | null {
+    const name = item.metadata?.['title'] ?? item.metadata?.['name'];
+    return typeof name === 'string' && name ? name : null;
   }
 
   /** Due dates in the change log are calendar days (YYYY-MM-DD). */
@@ -42,12 +59,13 @@ export class ActivityFeedComponent implements OnInit, OnDestroy {
 
   /** Returns changes object, handling both new format ({changes:{...}}) and legacy ({previousStatus, status}) */
   getChanges(item: IActivity): Changes {
-    if (item.metadata['changes']) {
-      return item.metadata['changes'] as Changes;
+    const metadata = item.metadata ?? {};
+    if (metadata['changes']) {
+      return metadata['changes'] as Changes;
     }
     // Legacy format from before the refactor
-    if (item.metadata['previousStatus']) {
-      return { status: { from: item.metadata['previousStatus'], to: item.metadata['status'] } };
+    if (metadata['previousStatus']) {
+      return { status: { from: metadata['previousStatus'], to: metadata['status'] } };
     }
     return {};
   }

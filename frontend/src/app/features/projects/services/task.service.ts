@@ -1,6 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { tap } from 'rxjs';
+import { EMPTY, catchError, finalize, tap } from 'rxjs';
 import {
   ITask,
   ICreateTaskRequest,
@@ -14,6 +14,8 @@ import { environment } from '../../../../environments/environment';
 export class TaskService {
   tasks   = signal<ITask[]>([]);
   loading = signal(false);
+  /** Loading the board failed: it shows the error with a way to retry. */
+  readonly loadError = signal(false);
 
   constructor(private http: HttpClient) {}
 
@@ -29,11 +31,11 @@ export class TaskService {
     if (filters?.search)     params = params.set('search', filters.search);
 
     this.loading.set(true);
+    this.loadError.set(false);
     return this.http.get<IApiResponse<ITask[]>>(this.url(projectId), { params }).pipe(
-      tap((res) => {
-        this.tasks.set(res.data ?? []);
-        this.loading.set(false);
-      })
+      tap((res) => this.tasks.set(res.data ?? [])),
+      catchError(() => { this.loadError.set(true); return EMPTY; }),
+      finalize(() => this.loading.set(false)),
     );
   }
 

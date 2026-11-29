@@ -23,6 +23,10 @@
       }
     </div>
 
+  <!-- ── Error ─────────────────────────────────── -->
+  } @else if (activityService.loadError()) {
+    <app-load-error message="No se pudo cargar la actividad." (retry)="reload()" />
+
   <!-- ── Empty ─────────────────────────────────── -->
   } @else if (activityService.items().length === 0) {
     <div class="af-empty">
@@ -61,8 +65,8 @@
                   <span class="af-action-label"> {{ describe(item) }}</span>
 
                   <!-- Entity name (title / name) -->
-                  @if (item.metadata['title'] || item.metadata['name']) {
-                    <em class="af-entity"> "{{ item.metadata['title'] ?? item.metadata['name'] }}"</em>
+                  @if (entityName(item); as name) {
+                    <em class="af-entity"> "{{ name }}"</em>
                   }
 
                   <!-- Status transition pills -->

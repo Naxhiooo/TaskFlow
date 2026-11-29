@@ -1,5 +1,9 @@
 import { Component, Input, NgZone, ViewChild, ElementRef, OnDestroy, computed, signal } from '@angular/core';
 import { CdkDragDrop, CdkDragMove, DragDropModule } from '@angular/cdk/drag-drop';
+import { HttpErrorResponse } from '@angular/common/http';
+import { ToastService } from '../../../../core/services/toast.service';
+import { isReportedGlobally } from '../../../../core/interceptors/error.interceptor';
+import { LoadErrorComponent } from '../../../../shared/components/load-error/load-error.component';
 import { TaskService } from '../../services/task.service';
 import { ProjectService } from '../../services/project.service';
 import { AuthService } from '../../../auth/services/auth.service';
@@ -16,7 +20,7 @@ const MAX_SPEED   = 18;  // max px scrolled per animation frame
 @Component({
   selector: 'app-kanban-board',
   standalone: true,
-  imports: [DragDropModule, TaskCardComponent, TaskModalComponent, KanbanFiltersComponent, StatusLabelPipe],
+  imports: [DragDropModule, TaskCardComponent, TaskModalComponent, KanbanFiltersComponent, StatusLabelPipe, LoadErrorComponent],
   templateUrl: './kanban-board.component.html',
 })
 export class KanbanBoardComponent implements OnDestroy {
@@ -40,6 +44,7 @@ export class KanbanBoardComponent implements OnDestroy {
     public  projectService: ProjectService,
     private auth:           AuthService,
     private zone:           NgZone,
+    private toast:          ToastService,
   ) {}
 
   get currentUserRole(): 'OWNER' | 'ADMIN' | 'MEMBER' {
@@ -134,10 +139,23 @@ export class KanbanBoardComponent implements OnDestroy {
 
     this.taskService.update(this.projectId, task.id, { status: targetStatus, position: newPosition })
       .subscribe({
-        error: () => {
+        error: (err: HttpErrorResponse) => {
           this.taskService.updateFromSocket({ id: task.id, status: task.status, position: task.position });
+          if (isReportedGlobally(err)) return;
+          if (err.status === 404) {
+            this.taskService.removeFromSocket(task.id);
+            this.toast.error('Esta tarea ya no existe.');
+            return;
+          }
+          this.toast.error(err.status === 403
+            ? 'Solo puedes mover las tareas que creaste o que tienes asignadas.'
+            : 'No se pudo mover la tarea.');
         },
       });
+  }
+
+  reload(): void {
+    this.taskService.loadByProject(this.projectId).subscribe();
   }
 
   openCreate(status: TaskStatus): void {

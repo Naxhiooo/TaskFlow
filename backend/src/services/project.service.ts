@@ -220,7 +220,7 @@ export const projectService = {
     await projectRepository.removeMember(projectId, userId, user.email);
     await activityRepository.create({
       action: 'member.removed', projectId,
-      userId: removerId, entityId: userId, entityType: 'member', metadata: {},
+      userId: removerId, entityId: userId, entityType: 'member', metadata: { name: user.name },
     });
   },
 };
