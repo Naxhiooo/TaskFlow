@@ -297,13 +297,26 @@ npm test              # run all tests
 npm run test:coverage # with coverage report
 ```
 
-| Suite | Tests | Coverage focus |
-|---|---|---|
-| `auth.service.test.ts` | 8 | register duplicate check, login validations, token generation |
-| `task.service.test.ts` | 12 | CRUD, change detection (status/priority/multi-field), notification logic |
-| `comment.service.test.ts` | 7 | comment CRUD, author checks, @mention deduplication |
+The backend suites cover the services, the repositories' queries, the access rules and validation of the routes, the error answers, the rate limits and the configuration checks. Prisma, MongoDB and email are mocked, so the tests need no database.
 
-All external dependencies (Prisma, MongoDB, Redis, email) are mocked — tests run in milliseconds with no infrastructure required.
+Each pull request, and each push to `main`, runs the CI in `.github/workflows/ci.yml`: type checks, tests, the migrations applied to an empty PostgreSQL and compared with `schema.prisma`, both builds, and an audit of the production dependencies. Dependabot proposes dependency updates every week.
+
+---
+
+## Deployment
+
+TaskFlow runs on one domain: nginx serves the SPA and forwards `/api`, `/socket.io` and `/uploads` to the API, so the SPA needs no configuration and no CORS is involved. `docker-compose.prod.yml` is an example of the whole stack:
+
+```bash
+cp .env.production.example .env.production       # fill it in; never commit it
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+```
+
+- Only the web server publishes a port (`WEB_PORT`). Put a TLS terminator in front of it (Caddy, Traefik, a load balancer…) and raise `TRUST_PROXY` by one for it.
+- The API applies the pending migrations when it starts (`prisma migrate deploy`, which never resets data), and it refuses to start while the configuration is incomplete or keeps example values.
+- The databases are reachable only inside the stack. The API connects with users that own the TaskFlow databases but are not administrators; the scripts in `deploy/` create them the first time.
+- In Google and GitHub, register `<APP_URL>/api/v1/auth/google/callback` and `<APP_URL>/api/v1/auth/github/callback`.
+- Avatars live in the `uploads` volume: back it up along with the databases.
 
 ---
 

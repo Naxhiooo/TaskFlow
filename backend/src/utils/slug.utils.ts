@@ -1,4 +1,4 @@
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID } from 'crypto';
 
 export const generateSlug = (name: string): string => {
   const base = name
@@ -8,6 +8,6 @@ export const generateSlug = (name: string): string => {
     .replace(/\s+/g, '-')
     .replace(/-+/g, '-');
 
-  const suffix = uuidv4().split('-')[0];
+  const suffix = randomUUID().split('-')[0];
   return `${base}-${suffix}`;
 };
