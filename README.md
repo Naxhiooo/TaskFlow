@@ -299,6 +299,21 @@ npm run test:coverage # with coverage report
 
 The backend suites cover the services, the repositories' queries, the access rules and validation of the routes, the error answers, the rate limits and the configuration checks. Prisma, MongoDB and email are mocked, so the tests need no database.
 
+The integration suites run the real API against a PostgreSQL database of their own and check who can reach what: anyone outside a project, a resource of another project, and each role. They need an empty database with the migrations applied, named in `TEST_DATABASE_URL` (never the one you work with):
+
+```bash
+cd backend
+DATABASE_URL=<test database> npx prisma migrate deploy
+TEST_DATABASE_URL=<test database> npm run test:integration
+```
+
+The frontend tests (Vitest) cover the interceptors, the guards, the token renewal, the task service, the due dates and moving cards on the board:
+
+```bash
+cd frontend
+npx ng test --watch=false
+```
+
 Each pull request, and each push to `main`, runs the CI in `.github/workflows/ci.yml`: type checks, tests, the migrations applied to an empty PostgreSQL and compared with `schema.prisma`, both builds, and an audit of the production dependencies. Dependabot proposes dependency updates every week.
 
 ---

@@ -6,5 +6,6 @@ uploads
 .env
 .env.*
 src/__tests__
+src/__integration__
 Dockerfile
 .dockerignore

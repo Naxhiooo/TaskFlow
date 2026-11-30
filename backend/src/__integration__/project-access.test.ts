@@ -1,0 +1,237 @@
+/**
+ * Who can reach what, end to end: the real API (routes, access middlewares, services and repositories) against a
+ * real PostgreSQL database. Only the activity log (MongoDB) and email are replaced. Needs TEST_DATABASE_URL.
+ */
+import http from 'http';
+import { AddressInfo } from 'net';
+import { Role } from '@prisma/client';
+import app from '../app';
+import { prisma } from '../config/database.config';
+import { signAccessToken } from '../utils/jwt.utils';
+
+// ── Mocks ──────────────────────────────────────────────────────────────
+jest.mock('../repositories/activity.repository', () => ({
+  activityRepository: {
+    create:                jest.fn().mockResolvedValue(undefined),
+    findByProject:         jest.fn().mockResolvedValue([]),
+    countByProject:        jest.fn().mockResolvedValue(0),
+    completedTaskIdsSince: jest.fn().mockResolvedValue([]),
+  },
+}));
+jest.mock('../services/email.service', () => ({
+  ...jest.requireActual('../services/email.service'),
+  emailService: {
+    sendInvitationEmail:    jest.fn().mockResolvedValue(undefined),
+    sendVerificationEmail:  jest.fn().mockResolvedValue(undefined),
+    sendPasswordResetEmail: jest.fn().mockResolvedValue(undefined),
+  },
+}));
+
+// ── Data: three projects and the people in them ────────────────────────
+const runs = process.env.TEST_DATABASE_URL ? describe : describe.skip;
+const TAG = `zz-int-${Date.now()}`;
+
+type Who = 'owner' | 'admin' | 'member' | 'extra' | 'outsider' | 'stranger';
+const PEOPLE: Who[] = ['owner', 'admin', 'member', 'extra', 'outsider', 'stranger'];
+const users = {} as Record<Who, { id: string; email: string; token: string }>;
+const ids: Record<string, string> = {};
+
+// it.each passes the body only in the rows that have one: a rest parameter, because a third declared one
+// would make Jest wait for a done() callback in the rows without it.
+
+/** A path with :names replaced by the IDs created for the tests (they exist only once the data is in). */
+const path = (template: string) => template.replace(/:(\w+)/g, (_, key: string) => ids[key] ?? `:${key}`);
+
+let server: http.Server;
+let base = '';
+
+const call = async (who: Who | null, method: string, template: string, body?: unknown): Promise<number> => {
+  const headers: Record<string, string> = {};
+  if (who) headers['Authorization'] = `Bearer ${users[who].token}`;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const res = await fetch(`${base}/api/v1${path(template)}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  await res.arrayBuffer();
+  return res.status;
+};
+
+const OK = [200, 201, 204];
+
+runs('project access, end to end', () => {
+  beforeAll(async () => {
+    for (const who of PEOPLE) {
+      const email = `${TAG}-${who}@example.test`;
+      const user = await prisma.user.create({ data: { name: `ZZ ${who}`, email, emailVerified: true } });
+      users[who] = { id: user.id, email, token: signAccessToken({ sub: user.id, email }) };
+      ids[`${who}Id`] = user.id;
+    }
+
+    const project = async (name: string, members: Array<[Who, Role]>) => (await prisma.project.create({
+      data: { name, slug: `${TAG}-${name}`, members: { create: members.map(([who, role]) => ({ userId: users[who].id, role })) } },
+    })).id;
+    ids.projectA = await project('a', [['owner', Role.OWNER], ['admin', Role.ADMIN], ['member', Role.MEMBER], ['extra', Role.MEMBER]]);
+    ids.projectB = await project('b', [['stranger', Role.OWNER]]);
+    ids.projectC = await project('c', [['owner', Role.OWNER], ['admin', Role.ADMIN]]);
+
+    const task = async (projectId: string, creator: Who, title: string) =>
+      (await prisma.task.create({ data: { title, projectId, creatorId: users[creator].id } })).id;
+    ids.ownerTask  = await task(ids.projectA, 'owner', 'Del dueño');
+    ids.memberTask = await task(ids.projectA, 'member', 'Del miembro');
+    ids.taskB      = await task(ids.projectB, 'stranger', 'De otro proyecto');
+
+    ids.labelA = (await prisma.label.create({ data: { projectId: ids.projectA, name: 'A', color: '#111111' } })).id;
+    ids.labelB = (await prisma.label.create({ data: { projectId: ids.projectB, name: 'B', color: '#222222' } })).id;
+    ids.commentA = (await prisma.comment.create({ data: { taskId: ids.ownerTask, authorId: users.owner.id, content: 'Del dueño' } })).id;
+    ids.commentB = (await prisma.comment.create({ data: { taskId: ids.taskB, authorId: users.stranger.id, content: 'Ajeno' } })).id;
+
+    server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
+    await prisma.project.deleteMany({ where: { slug: { startsWith: TAG } } });
+    await prisma.user.deleteMany({ where: { email: { startsWith: TAG } } });
+    await prisma.$disconnect();
+  });
+
+  it('without a session, the routes of a project answer 401', async () => {
+    expect(await call(null, 'GET', '/projects/:projectA')).toBe(401);
+    expect(await call(null, 'GET', '/projects/:projectA/tasks')).toBe(401);
+  });
+
+  describe('someone outside the project', () => {
+    it.each([
+      ['GET',    '/projects/:projectA'],
+      ['PUT',    '/projects/:projectA', { name: 'Robado' }],
+      ['DELETE', '/projects/:projectA'],
+      ['GET',    '/projects/:projectA/tasks'],
+      ['POST',   '/projects/:projectA/tasks', { title: 'Intrusa' }],
+      ['GET',    '/projects/:projectA/tasks/:ownerTask'],
+      ['PUT',    '/projects/:projectA/tasks/:ownerTask', { title: 'Cambiada' }],
+      ['DELETE', '/projects/:projectA/tasks/:ownerTask'],
+      ['GET',    '/projects/:projectA/tasks/:ownerTask/comments'],
+      ['POST',   '/projects/:projectA/tasks/:ownerTask/comments', { content: 'Hola' }],
+      ['GET',    '/projects/:projectA/labels'],
+      ['POST',   '/projects/:projectA/labels', { name: 'X', color: '#123456' }],
+      ['POST',   '/projects/:projectA/labels/:labelA/tasks/:ownerTask'],
+      ['GET',    '/projects/:projectA/stats'],
+      ['GET',    '/projects/:projectA/activity'],
+      ['GET',    '/projects/:projectA/activity/export'],
+      ['POST',   '/projects/:projectA/members', { email: 'nadie@example.test' }],
+      ['DELETE', '/projects/:projectA/members/:memberId'],
+    ])('gets 403: %s %s', async (method, template, ...body: unknown[]) => {
+      expect(await call('outsider', method, template, body[0])).toBe(403);
+    });
+
+    it('changed nothing', async () => {
+      expect((await prisma.project.findUnique({ where: { id: ids.projectA } }))?.name).toBe('a');
+      expect((await prisma.task.findUnique({ where: { id: ids.ownerTask } }))?.title).toBe('Del dueño');
+      expect(await prisma.task.count({ where: { projectId: ids.projectA } })).toBe(2);
+      expect(await prisma.label.count({ where: { projectId: ids.projectA } })).toBe(1);
+      expect(await prisma.projectMember.count({ where: { projectId: ids.projectA } })).toBe(4);
+    });
+  });
+
+  describe('a resource of another project, through this project\'s URL', () => {
+    it.each([
+      ['GET',    '/projects/:projectA/tasks/:taskB'],
+      ['PUT',    '/projects/:projectA/tasks/:taskB', { title: 'Cambiada' }],
+      ['DELETE', '/projects/:projectA/tasks/:taskB'],
+      ['GET',    '/projects/:projectA/tasks/:taskB/comments'],
+      ['POST',   '/projects/:projectA/tasks/:taskB/comments', { content: 'Hola' }],
+      ['PUT',    '/projects/:projectA/tasks/:ownerTask/comments/:commentB', { content: 'Cambiado' }],
+      ['DELETE', '/projects/:projectA/tasks/:ownerTask/comments/:commentB'],
+      ['PATCH',  '/projects/:projectA/labels/:labelB', { name: 'Robada', color: '#000000' }],
+      ['DELETE', '/projects/:projectA/labels/:labelB'],
+      ['POST',   '/projects/:projectA/labels/:labelB/tasks/:ownerTask'],
+      ['POST',   '/projects/:projectA/labels/:labelA/tasks/:taskB'],
+    ])('answers 404, even to the owner: %s %s', async (method, template, ...body: unknown[]) => {
+      expect(await call('owner', method, template, body[0])).toBe(404);
+    });
+
+    it('was left untouched', async () => {
+      expect((await prisma.task.findUnique({ where: { id: ids.taskB } }))?.title).toBe('De otro proyecto');
+      expect((await prisma.comment.findUnique({ where: { id: ids.commentB } }))?.content).toBe('Ajeno');
+      expect((await prisma.label.findUnique({ where: { id: ids.labelB } }))?.name).toBe('B');
+      expect(await prisma.taskLabel.count({ where: { taskId: { in: [ids.ownerTask, ids.taskB] } } })).toBe(0);
+    });
+  });
+
+  describe('a MEMBER', () => {
+    it.each([
+      ['PUT',    '/projects/:projectA', { name: 'Cambiado' }],
+      ['DELETE', '/projects/:projectA'],
+      ['POST',   '/projects/:projectA/members', { email: `${TAG}-outsider@example.test` }],
+      ['DELETE', '/projects/:projectA/members/:extraId'],
+      ['PUT',    '/projects/:projectA/tasks/:ownerTask', { title: 'Cambiada' }],
+      ['DELETE', '/projects/:projectA/tasks/:ownerTask'],
+      ['POST',   '/projects/:projectA/labels/:labelA/tasks/:ownerTask'],
+      ['PUT',    '/projects/:projectA/tasks/:ownerTask/comments/:commentA', { content: 'Cambiado' }],
+      ['DELETE', '/projects/:projectA/tasks/:ownerTask/comments/:commentA'],
+    ])('gets 403: %s %s', async (method, template, ...body: unknown[]) => {
+      expect(await call('member', method, template, body[0])).toBe(403);
+    });
+
+    it.each([
+      ['GET',  '/projects/:projectA'],
+      ['GET',  '/projects/:projectA/tasks'],
+      ['PUT',  '/projects/:projectA/tasks/:memberTask', { title: 'Del miembro, editada' }],
+      ['POST', '/projects/:projectA/labels/:labelA/tasks/:memberTask'],
+      ['POST', '/projects/:projectA/tasks/:ownerTask/comments', { content: 'Opino' }],
+      ['GET',  '/projects/:projectA/stats'],
+    ])('can: %s %s', async (method, template, ...body: unknown[]) => {
+      expect(OK).toContain(await call('member', method, template, body[0]));
+    });
+
+    it('cannot move a task to another project nor sign it as someone else', async () => {
+      const status = await call('member', 'POST', '/projects/:projectA/tasks', {
+        title: `${TAG} con trampa`, projectId: ids.projectB, creatorId: users.stranger.id,
+      });
+      const task = await prisma.task.findFirst({ where: { title: `${TAG} con trampa` } });
+
+      expect(status).toBe(201);
+      expect(task).toMatchObject({ projectId: ids.projectA, creatorId: users.member.id });
+    });
+  });
+
+  describe('an ADMIN', () => {
+    it.each([
+      ['DELETE', '/projects/:projectA'],
+      ['POST',   '/projects/:projectA/members', { email: `${TAG}-outsider@example.test`, role: 'ADMIN' }],
+    ])('gets 403: %s %s', async (method, template, ...body: unknown[]) => {
+      expect(await call('admin', method, template, body[0])).toBe(403);
+    });
+
+    it('cannot remove the owner', async () => {
+      expect(await call('admin', 'DELETE', '/projects/:projectA/members/:ownerId')).toBe(400);
+    });
+
+    it.each([
+      ['PUT',    '/projects/:projectA', { name: 'A renombrado' }],
+      ['PUT',    '/projects/:projectA/tasks/:ownerTask', { priority: 'HIGH' }],
+      ['POST',   '/projects/:projectA/members', { email: `${TAG}-outsider@example.test` }],
+      ['DELETE', '/projects/:projectA/members/:extraId'],
+    ])('can: %s %s', async (method, template, ...body: unknown[]) => {
+      expect(OK).toContain(await call('admin', method, template, body[0]));
+    });
+
+    it('cannot change a project body beyond its name and description', async () => {
+      expect(await call('admin', 'PUT', '/projects/:projectA', { name: 'B', slug: 'robado' })).toBe(422);
+      expect(await call('admin', 'PUT', '/projects/:projectA', { members: { create: [{ userId: users.outsider.id, role: 'OWNER' }] } })).toBe(422);
+      expect(await prisma.projectMember.count({ where: { projectId: ids.projectA, userId: users.outsider.id } })).toBe(0);
+    });
+  });
+
+  describe('the OWNER', () => {
+    it('can invite an ADMIN', async () => {
+      expect(await call('owner', 'POST', '/projects/:projectA/members', { email: `${TAG}-stranger@example.test`, role: 'ADMIN' })).toBe(201);
+    });
+
+    it('can delete the project, and only the owner can', async () => {
+      expect(await call('admin', 'DELETE', '/projects/:projectC')).toBe(403);
+      expect(OK).toContain(await call('owner', 'DELETE', '/projects/:projectC'));
+      expect(await prisma.project.findUnique({ where: { id: ids.projectC } })).toBeNull();
+    });
+  });
+});
