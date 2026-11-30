@@ -1,6 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { tap } from 'rxjs';
+import { EMPTY, Observable, catchError, finalize, map, tap } from 'rxjs';
 import { IActivity, IActivityPage } from '../../../shared/interfaces/activity.interface';
 import { IApiResponse } from '../../../shared/interfaces/api-response.interface';
 import { environment } from '../../../../environments/environment';
@@ -12,11 +12,14 @@ export class ActivityService {
   readonly page     = signal(1);
   readonly hasMore  = signal(false);
   readonly loading  = signal(false);
+  /** The first page failed to load. */
+  readonly loadError = signal(false);
 
   constructor(private http: HttpClient) {}
 
   load(projectId: string, page = 1) {
     this.loading.set(true);
+    if (page === 1) this.loadError.set(false);
     return this.http
       .get<IApiResponse<IActivityPage>>(
         `${environment.apiUrl}/projects/${projectId}/activity?page=${page}&limit=20`
@@ -28,27 +31,30 @@ export class ActivityService {
           this.total.set(data.total);
           this.page.set(data.page);
           this.hasMore.set(data.page < data.pages);
-          this.loading.set(false);
-        })
+        }),
+        // A failed first page shows an error; a failed next page leaves the list and its button as they were.
+        catchError(() => { if (page === 1) this.loadError.set(true); return EMPTY; }),
+        finalize(() => this.loading.set(false)),
       );
   }
 
-  exportCsv(projectId: string): void {
-    const url = `${environment.apiUrl}/projects/${projectId}/activity/export`;
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'actividad.csv';
-    // Include auth token via a fetch-then-blob approach
-    fetch(url, { headers: { Authorization: `Bearer ${localStorage.getItem('tf_access_token') ?? ''}` } })
-      .then((r) => r.blob())
-      .then((blob) => {
-        a.href = URL.createObjectURL(blob);
+  // Through HttpClient like every other request, so an expired token is renewed and failures are reported.
+  exportCsv(projectId: string): Observable<void> {
+    return this.http
+      .get(`${environment.apiUrl}/projects/${projectId}/activity/export`, { responseType: 'blob' })
+      .pipe(map((blob) => {
+        // Some browsers only download from a link that is in the document, and once the download started.
+        const href = URL.createObjectURL(blob);
+        const a = Object.assign(document.createElement('a'), { href, download: 'actividad.csv' });
+        document.body.appendChild(a);
         a.click();
-        URL.revokeObjectURL(a.href);
-      });
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(href), 1000);
+      }));
   }
 
   reset(): void {
+    this.loadError.set(false);
     this.items.set([]);
     this.total.set(0);
     this.page.set(1);

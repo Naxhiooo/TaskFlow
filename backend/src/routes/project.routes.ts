@@ -76,6 +76,19 @@ router.post(
 router.post('/invitations/:invitationId/accept', projectController.acceptInvitationById);
 router.post('/invitations/:invitationId/decline', projectController.declineInvitationById);
 
+// Cancel a pending invitation, or send it again with another 7 days (expired ones too).
+router.delete(
+  '/:projectId/invitations/:invitationId',
+  requireProjectAccess(Role.ADMIN),
+  projectController.cancelInvitation
+);
+
+router.post(
+  '/:projectId/invitations/:invitationId/resend',
+  requireProjectAccess(Role.ADMIN),
+  projectController.resendInvitation
+);
+
 router.delete(
   '/:projectId/members/:userId',
   requireProjectAccess(Role.ADMIN),

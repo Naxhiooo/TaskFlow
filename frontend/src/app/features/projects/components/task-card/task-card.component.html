@@ -27,7 +27,7 @@
   <div class="task-card-footer">
     @if (task.dueDate) {
       <span class="due-date" [class.due-date--overdue]="isOverdue">
-        {{ isOverdue ? '⚠️' : '📅' }} {{ task.dueDate | dateFormat }}
+        {{ isOverdue ? '⚠️' : '📅' }} {{ task.dueDate | dateFormat:'dateOnly' }}
       </span>
     }
 

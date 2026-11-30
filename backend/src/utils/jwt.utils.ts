@@ -27,3 +27,9 @@ export const verifyAccessToken = (token: string): IJwtPayload => {
 export const verifyRefreshToken = (token: string): IJwtPayload => {
   return jwt.verify(token, env.jwt.refreshSecret) as IJwtPayload;
 };
+
+/** The session a token belongs to, read without checking the token: only for tokens known to be ours. */
+export const sessionIdOf = (token: string): string | undefined => {
+  const payload = jwt.decode(token);
+  return payload && typeof payload === 'object' && typeof payload['sid'] === 'string' ? payload['sid'] : undefined;
+};

@@ -18,6 +18,8 @@ export interface IAuthResponse {
 export interface IJwtPayload {
   sub: string;
   email: string;
+  /** The session: every token renewed from one sign-in keeps it. Tokens issued before it existed lack it. */
+  sid?: string;
   iat?: number;
   exp?: number;
 }

@@ -15,6 +15,8 @@ export class ToastService {
   private nextId = 0;
 
   show(message: string, type: ToastType = 'success', duration = 3500): void {
+    // Several requests failing for the same reason (no connection, say) show one toast.
+    if (this.toasts().some((t) => t.message === message && t.type === type)) return;
     const id = ++this.nextId;
     this.toasts.update((list) => [...list, { id, message, type }]);
     setTimeout(() => this.dismiss(id), duration);

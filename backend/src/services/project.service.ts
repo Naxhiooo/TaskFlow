@@ -5,6 +5,8 @@ import { invitationRepository } from '../repositories/invitation.repository';
 import { activityRepository } from '../repositories/activity.repository';
 import { emailService } from './email.service';
 import { notificationService } from './notification.service';
+import { notificationRepository } from '../repositories/notification.repository';
+import { logger } from '../utils/logger.utils';
 import { AppError } from '../middlewares/error.middleware';
 import { generateSlug } from '../utils/slug.utils';
 import { ICreateProjectDto, IUpdateProjectDto, IInviteMemberDto } from '../interfaces/project.interface';
@@ -12,6 +14,25 @@ import { ICreateProjectDto, IUpdateProjectDto, IInviteMemberDto } from '../inter
 // Invitations grant MEMBER or ADMIN, never OWNER. Older invitations could still carry OWNER (the role
 // used to be taken from the request as is): those join as MEMBER.
 const grantedRole = (role: Role): Role => (role === Role.OWNER ? Role.MEMBER : role);
+
+// The invitee has an account, so the invitation stands without the email (they see it in their
+// notifications): a failed send is reported, and does not fail the request.
+const sendInvitationEmail = async (email: string, inviterName: string, projectName: string, token: string): Promise<boolean> => {
+  try {
+    await emailService.sendInvitationEmail(email, inviterName, projectName, token);
+    return true;
+  } catch (err) {
+    logger.error('Invitation email failed', err);
+    return false;
+  }
+};
+
+/** Only the owner manages invitations as ADMIN, the same as only the owner can send them. */
+const assertCanManageInvitation = async (projectId: string, actorId: string, role: Role): Promise<void> => {
+  if (role !== Role.ADMIN) return;
+  const actor = await projectRepository.findMember(projectId, actorId);
+  if (actor?.role !== Role.OWNER) throw new AppError('Solo el dueño del proyecto puede gestionar invitaciones de administrador.', 403);
+};
 
 export const projectService = {
   getByUser: (userId: string) =>
@@ -77,14 +98,15 @@ export const projectService = {
     const existing = await projectRepository.findMember(projectId, user.id);
     if (existing) throw new AppError('Este usuario ya es miembro del proyecto.', 409);
 
-    const pendingInvite = await invitationRepository.findPendingByEmail(dto.email);
-    if (pendingInvite?.projectId === projectId) throw new AppError('Ya hay una invitación pendiente para este correo.', 409);
+    const pendingInvite = await invitationRepository.findActiveByProjectAndEmail(projectId, dto.email);
+    if (pendingInvite) throw new AppError('Ya hay una invitación pendiente para este correo.', 409);
+    // An expired invitation no longer blocks: the new one replaces it.
+    await invitationRepository.deleteExpired(projectId, dto.email);
 
     const project  = await projectRepository.findById(projectId);
     const inviter  = await userRepository.findById(inviterId);
 
     const invitation = await invitationRepository.create(projectId, dto.email, role);
-    await emailService.sendInvitationEmail(dto.email, inviter!.name, project!.name, invitation.token);
 
     await notificationService.send({
       userId: user.id, type: 'project.invited',
@@ -101,9 +123,35 @@ export const projectService = {
       metadata: { role },
     });
 
+    const emailSent = await sendInvitationEmail(dto.email, inviter!.name, project!.name, invitation.token);
+
     // The token stays in the invitee's email: it is the secret of the invitation link.
     const { token: _token, ...publicInvitation } = invitation;
-    return publicInvitation;
+    return { ...publicInvitation, emailSent };
+  },
+
+  cancelInvitation: async (projectId: string, actorId: string, invitationId: string): Promise<void> => {
+    const invitation = await invitationRepository.findPendingInProject(invitationId, projectId);
+    if (!invitation) throw new AppError('Esa invitación ya no está pendiente.', 404);
+    await assertCanManageInvitation(projectId, actorId, invitation.role);
+
+    await invitationRepository.delete(invitation.id);
+    // Otherwise the invitee's bell would still offer to accept it.
+    await notificationRepository.deleteForInvitation(invitation.id);
+  },
+
+  resendInvitation: async (projectId: string, actorId: string, invitationId: string) => {
+    const invitation = await invitationRepository.findPendingInProject(invitationId, projectId);
+    if (!invitation) throw new AppError('Esa invitación ya no está pendiente.', 404);
+    await assertCanManageInvitation(projectId, actorId, invitation.role);
+
+    const [project, actor] = await Promise.all([projectRepository.findById(projectId), userRepository.findById(actorId)]);
+    if (!(await sendInvitationEmail(invitation.email, actor!.name, project!.name, invitation.token))) {
+      throw new AppError('No se pudo enviar el correo. Inténtalo de nuevo en unos minutos.', 502);
+    }
+
+    const { token: _token, ...extended } = await invitationRepository.extend(invitation.id);
+    return extended;
   },
 
   acceptInvitation: async (token: string, userId: string) => {
@@ -220,7 +268,7 @@ export const projectService = {
     await projectRepository.removeMember(projectId, userId, user.email);
     await activityRepository.create({
       action: 'member.removed', projectId,
-      userId: removerId, entityId: userId, entityType: 'member', metadata: {},
+      userId: removerId, entityId: userId, entityType: 'member', metadata: { name: user.name },
     });
   },
 };

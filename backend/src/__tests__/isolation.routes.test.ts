@@ -58,7 +58,7 @@ jest.mock('../controllers/project.controller', () => {
   const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
   return {
     projectController: {
-      getAll: ok(), getById: ok(), create: ok(), update: ok(), delete: ok(), inviteMember: ok(), removeMember: ok(),
+      getAll: ok(), getById: ok(), create: ok(), update: ok(), delete: ok(), inviteMember: ok(), cancelInvitation: ok(), resendInvitation: ok(), removeMember: ok(),
       acceptInvitation: ok(), declineInvitation: ok(), acceptInvitationById: ok(), declineInvitationById: ok(),
     },
   };

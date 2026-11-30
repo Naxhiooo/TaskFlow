@@ -23,6 +23,10 @@
       }
     </div>
 
+  <!-- ── Error ─────────────────────────────────── -->
+  } @else if (activityService.loadError()) {
+    <app-load-error message="No se pudo cargar la actividad." (retry)="reload()" />
+
   <!-- ── Empty ─────────────────────────────────── -->
   } @else if (activityService.items().length === 0) {
     <div class="af-empty">
@@ -61,8 +65,8 @@
                   <span class="af-action-label"> {{ describe(item) }}</span>
 
                   <!-- Entity name (title / name) -->
-                  @if (item.metadata['title'] || item.metadata['name']) {
-                    <em class="af-entity"> "{{ item.metadata['title'] ?? item.metadata['name'] }}"</em>
+                  @if (entityName(item); as name) {
+                    <em class="af-entity"> "{{ name }}"</em>
                   }
 
                   <!-- Status transition pills -->
@@ -104,11 +108,11 @@
                   @if (getChanges(item)['dueDate']) {
                     <span class="af-status-transition">
                       @if (getChanges(item)['dueDate'].from) {
-                        <span class="af-status-pill af-status-pill--gray">{{ getChanges(item)['dueDate'].from }}</span>
+                        <span class="af-status-pill af-status-pill--gray">{{ dayLabel(getChanges(item)['dueDate'].from) }}</span>
                         <span class="af-status-arrow">&#8594;</span>
                       }
                       @if (getChanges(item)['dueDate'].to) {
-                        <span class="af-status-pill af-status-pill--indigo">{{ getChanges(item)['dueDate'].to }}</span>
+                        <span class="af-status-pill af-status-pill--indigo">{{ dayLabel(getChanges(item)['dueDate'].to) }}</span>
                       } @else {
                         <span class="af-status-pill af-status-pill--gray">Sin fecha</span>
                       }

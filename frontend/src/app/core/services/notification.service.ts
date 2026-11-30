@@ -1,6 +1,6 @@
 import { Injectable, computed, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { tap } from 'rxjs';
+import { finalize, tap } from 'rxjs';
 import { INotification } from '../../shared/interfaces/notification.interface';
 import { IApiResponse } from '../../shared/interfaces/api-response.interface';
 import { environment } from '../../../environments/environment';
@@ -40,8 +40,9 @@ export class NotificationService {
         this.notifications.update((list) => [...list, ...(res.data?.items ?? [])]);
         this.hasMore.set(res.data?.hasMore ?? false);
         this.currentPage = nextPage;
-        this.loadingMore.set(false);
-      })
+      }),
+      // Also after a failure, so the button can be pressed again.
+      finalize(() => this.loadingMore.set(false)),
     );
   }
 

@@ -19,4 +19,9 @@ export class StorageService {
     localStorage.removeItem(KEYS.ACCESS_TOKEN);
     localStorage.removeItem(KEYS.REFRESH_TOKEN);
   }
+
+  /** Another tab changed the session tokens (a null key means it cleared the whole storage). */
+  isTokenChange(event: StorageEvent): boolean {
+    return event.storageArea === localStorage && (event.key === null || event.key === KEYS.ACCESS_TOKEN);
+  }
 }

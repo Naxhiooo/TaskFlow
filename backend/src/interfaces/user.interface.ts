@@ -14,6 +14,8 @@ export interface IUserPublic {
   email: string;
   avatarUrl: string | null;
   provider?: 'LOCAL' | 'GOOGLE' | 'GITHUB';
+  /** A local account linked to Google or GitHub keeps its password: what the profile offers depends on this. */
+  hasPassword: boolean;
   createdAt: Date;
 }
 

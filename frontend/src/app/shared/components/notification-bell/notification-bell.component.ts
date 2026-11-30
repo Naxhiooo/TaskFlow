@@ -1,5 +1,8 @@
 import { Component, signal, HostListener } from '@angular/core';
 import { Router } from '@angular/router';
+import { HttpErrorResponse } from '@angular/common/http';
+import { ToastService } from '../../../core/services/toast.service';
+import { isReportedGlobally } from '../../../core/interceptors/error.interceptor';
 import { ProjectService } from '../../../features/projects/services/project.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { INotification } from '../../interfaces/notification.interface';
@@ -17,6 +20,7 @@ export class NotificationBellComponent {
     public  notifService:   NotificationService,
     private router:         Router,
     private projectService: ProjectService,
+    private toast:          ToastService,
   ) {}
 
   toggle(): void {
@@ -42,7 +46,7 @@ export class NotificationBellComponent {
   }
 
   loadMore(): void {
-    this.notifService.loadMore()?.subscribe();
+    this.notifService.loadMore()?.subscribe({ error: () => undefined });
   }
 
   acceptInvitation(e: MouseEvent, n: INotification): void {
@@ -59,7 +63,7 @@ export class NotificationBellComponent {
         this.projectService.loadAll().subscribe();
         if (res.data?.projectId) this.router.navigate(['/projects', res.data.projectId]);
       },
-      error: () => this.processing.set(null),
+      error: (err: HttpErrorResponse) => this.answerFailed(n, err),
     });
   }
 
@@ -74,8 +78,21 @@ export class NotificationBellComponent {
         this.notifService.removeById(n.id);
         this.processing.set(null);
       },
-      error: () => this.processing.set(null),
+      error: (err: HttpErrorResponse) => this.answerFailed(n, err),
     });
+  }
+
+  /** Says why the invitation could not be answered; one already used, declined or expired leaves the list. */
+  private answerFailed(n: INotification, err: HttpErrorResponse): void {
+    this.processing.set(null);
+    if (isReportedGlobally(err)) return;
+    // These answers come in Spanish from the API (project.service.ts).
+    const known = err.status === 400 || err.status === 403;
+    this.toast.error(known && err.error?.message ? err.error.message : 'No se pudo responder la invitación.');
+    if (err.status === 400) {
+      this.notifService.markRead(n.id).subscribe({ error: () => undefined });
+      this.notifService.removeById(n.id);
+    }
   }
 
   icon(type: INotification['type']): string {

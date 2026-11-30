@@ -21,6 +21,8 @@
       </div>
     }
   </div>
+} @else if (taskService.loadError()) {
+  <app-load-error message="No se pudieron cargar las tareas." (retry)="reload()" />
 } @else {
 
 <div class="kanban-board" cdkDropListGroup #boardRef>

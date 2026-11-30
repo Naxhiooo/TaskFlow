@@ -14,4 +14,20 @@ export const activityRepository = {
 
   countByProject: (projectId: string) =>
     ActivityModel.countDocuments({ projectId }),
+
+  /** Which of `taskIds` were moved to DONE, or created there, since `since`. */
+  completedTaskIdsSince: async (projectId: string, taskIds: string[], since: Date): Promise<string[]> => {
+    if (taskIds.length === 0) return [];
+    const ids = await ActivityModel.distinct('entityId', {
+      projectId,
+      entityId:  { $in: taskIds },
+      createdAt: { $gte: since },
+      $or: [
+        { action: 'task.status_changed', 'metadata.changes.status.to': 'DONE' },
+        // A task created in DONE, and status changes in the older format ({ previousStatus, status }).
+        { action: { $in: ['task.created', 'task.status_changed'] }, 'metadata.status': 'DONE' },
+      ],
+    });
+    return ids.map(String);
+  },
 };

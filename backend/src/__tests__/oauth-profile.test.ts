@@ -42,6 +42,11 @@ describe('githubIdentity', () => {
   it('has no address when GitHub returned none', () => {
     expect(githubIdentity(github([]))).toEqual(expect.objectContaining({ email: '', emailVerified: false }));
   });
+
+  it('lowercases the address like the ones typed in TaskFlow, so it finds the same account', () => {
+    expect(githubIdentity(github([{ value: ' Ana@Test.DEV ', primary: true, verified: true }])).email).toBe('ana@test.dev');
+    expect(googleIdentity(google({ emails: [{ value: 'Ana@Test.dev', verified: true }] as never })).email).toBe('ana@test.dev');
+  });
 });
 
 describe('cleanName', () => {

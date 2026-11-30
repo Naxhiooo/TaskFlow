@@ -12,7 +12,8 @@ export interface IActivity {
   userId:     string;
   entityId:   string;
   entityType: 'task' | 'comment' | 'member' | 'project';
-  metadata:   Record<string, unknown>;
+  /** Entries logged before metadata was always stored may lack it. */
+  metadata?:  Record<string, unknown>;
   createdAt:  string;
   user:       { name: string; avatarUrl: string | null } | null;
 }

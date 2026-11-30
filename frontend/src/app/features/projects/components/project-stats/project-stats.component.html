@@ -1,5 +1,7 @@
 @if (statsService.loading()) {
   <div class="stats-loading">Cargando estadísticas...</div>
+} @else if (statsService.loadError()) {
+  <app-load-error message="No se pudieron cargar las estadísticas." (retry)="reload()" />
 } @else if (statsService.stats(); as s) {
 
   <!-- KPI row -->
@@ -12,9 +14,9 @@
       <span class="stats-kpi-value" style="color: var(--color-success)">{{ s.tasksByStatus['DONE'] ?? 0 }}</span>
       <span class="stats-kpi-label">Completadas</span>
     </div>
-    <div class="stats-kpi">
-      <span class="stats-kpi-value" style="color: var(--color-warning)">{{ s.completedThisWeek }}</span>
-      <span class="stats-kpi-label">Esta semana</span>
+    <div class="stats-kpi" title="Tareas que pasaron a Completado en los últimos 7 días y siguen ahí">
+      <span class="stats-kpi-value" style="color: var(--color-warning)">{{ s.completedLast7Days }}</span>
+      <span class="stats-kpi-label">Completadas en 7 días</span>
     </div>
     <div class="stats-kpi">
       <span class="stats-kpi-value" style="color: var(--color-primary)">{{ s.tasksByStatus['IN_PROGRESS'] ?? 0 }}</span>

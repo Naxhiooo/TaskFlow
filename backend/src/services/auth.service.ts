@@ -1,12 +1,14 @@
+import { randomUUID } from 'crypto';
 import { User } from '@prisma/client';
 import { userRepository } from '../repositories/user.repository';
 import { verificationRepository } from '../repositories/verification.repository';
 import { emailService } from './email.service';
 import { hashPassword, comparePassword } from '../utils/hash.utils';
-import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../utils/jwt.utils';
+import { signAccessToken, signRefreshToken, verifyRefreshToken, sessionIdOf } from '../utils/jwt.utils';
+import { getIo } from '../config/io.config';
 import { AppError } from '../middlewares/error.middleware';
 import { ICreateUserDto, IUserPublic } from '../interfaces/user.interface';
-import { ILoginDto, IAuthResponse, IAuthTokens } from '../interfaces/auth.interface';
+import { ILoginDto, IAuthResponse, IAuthTokens, IJwtPayload } from '../interfaces/auth.interface';
 
 const ACCESS_EXPIRES_DAYS = 7;
 
@@ -16,10 +18,14 @@ const REREGISTER_COOLDOWN_MS = 2 * 60 * 1000;
 
 export const OAUTH_UNVERIFIED_EMAIL = 'Tu cuenta de Google o GitHub no tiene un correo verificado.';
 
-const buildTokens = (userId: string, email: string): IAuthTokens => ({
-  accessToken:  signAccessToken({ sub: userId, email }),
-  refreshToken: signRefreshToken({ sub: userId, email }),
+// A sign-in starts a session (sid) and renewing the tokens keeps it, so logging out can close the sockets
+// opened with any access token of that session, and only those.
+const buildTokens = (userId: string, email: string, sid: string = randomUUID()): IAuthTokens => ({
+  accessToken:  signAccessToken({ sub: userId, email, sid }),
+  refreshToken: signRefreshToken({ sub: userId, email, sid }),
 });
+
+const invalidRefreshToken = () => new AppError('Invalid or expired refresh token', 401);
 
 const getRefreshExpiry = (): Date => {
   const date = new Date();
@@ -28,8 +34,9 @@ const getRefreshExpiry = (): Date => {
 };
 
 // The user as the SPA keeps it after signing in (it needs `provider` to show the password settings).
-const publicUser = (user: Pick<User, 'id' | 'name' | 'email' | 'avatarUrl' | 'provider' | 'createdAt'>): IUserPublic => ({
-  id: user.id, name: user.name, email: user.email, avatarUrl: user.avatarUrl, provider: user.provider, createdAt: user.createdAt,
+const publicUser = (user: Pick<User, 'id' | 'name' | 'email' | 'avatarUrl' | 'provider' | 'createdAt' | 'passwordHash'>): IUserPublic => ({
+  id: user.id, name: user.name, email: user.email, avatarUrl: user.avatarUrl, provider: user.provider,
+  hasPassword: user.passwordHash !== null, createdAt: user.createdAt,
 });
 
 export const authService = {
@@ -83,22 +90,29 @@ export const authService = {
   },
 
   refresh: async (refreshToken: string): Promise<IAuthTokens> => {
-    const stored = await userRepository.findRefreshToken(refreshToken);
-    if (!stored || stored.expiresAt < new Date()) {
-      throw new AppError('Invalid or expired refresh token', 401);
+    let payload: IJwtPayload;
+    try {
+      payload = verifyRefreshToken(refreshToken);
+    } catch {
+      throw invalidRefreshToken();
     }
 
-    const payload = verifyRefreshToken(refreshToken);
-    const tokens = buildTokens(payload.sub, payload.email);
-
-    await userRepository.deleteRefreshToken(refreshToken);
-    await userRepository.saveRefreshToken(payload.sub, tokens.refreshToken, getRefreshExpiry());
+    // Each refresh token works once. Two tabs renewing at the same moment send the same one: only the
+    // first gets a new pair, and the SPA makes the other reuse it.
+    const tokens = buildTokens(payload.sub, payload.email, payload.sid);
+    const rotated = await userRepository.rotateRefreshToken(refreshToken, payload.sub, tokens.refreshToken, getRefreshExpiry());
+    if (!rotated) throw invalidRefreshToken();
 
     return tokens;
   },
 
   logout: async (refreshToken: string): Promise<void> => {
-    await userRepository.deleteRefreshToken(refreshToken).catch(() => {});
+    const { count } = await userRepository.deleteRefreshToken(refreshToken);
+
+    // Access tokens cannot be revoked, but the sockets of this session should not keep receiving the
+    // user's notifications: close them. The token was stored, so it is ours and its sid can be trusted.
+    const sid = count ? sessionIdOf(refreshToken) : undefined;
+    if (sid) getIo()?.in(`session:${sid}`).disconnectSockets(true);
   },
 
   verifyEmail: async (token: string, password: string): Promise<IAuthResponse> => {
@@ -120,13 +134,14 @@ export const authService = {
       throw new AppError('Este enlace ya no es válido. Usa el del último correo que recibiste o regístrate de nuevo.', 400);
     }
 
+    // Already the public fields (with hasPassword).
     const user = await userRepository.findPublicById(record.userId);
     if (!user) throw new AppError('User not found', 404);
 
     const tokens = buildTokens(user.id, user.email);
     await userRepository.saveRefreshToken(user.id, tokens.refreshToken, getRefreshExpiry());
 
-    return { user: publicUser(user), tokens };
+    return { user, tokens };
   },
 
   getMe: async (userId: string) => {
@@ -150,7 +165,7 @@ export const authService = {
       if (!dto.email || !dto.emailVerified) throw new AppError(OAUTH_UNVERIFIED_EMAIL, 403);
 
       // Puede que ya exista por email (cuenta local) — vinculamos el provider
-      const existing = await userRepository.findByEmail(dto.email);
+      const existing = await userRepository.findByEmailAnyCase(dto.email);
       if (existing) {
         // The owner of the address has just proved it through the provider: end every other session.
         await userRepository.deleteAllRefreshTokens(existing.id);
@@ -158,7 +173,8 @@ export const authService = {
         // If the account was never verified, whoever registered it may not own the address: drop the
         // password and name they chose, and the pending verification links.
         const unverified = !existing.emailVerified;
-        user = await userRepository.linkOAuthProvider(existing.id, dto.provider, dto.providerId, dto.avatarUrl,
+        // The avatar the user chose stays; the provider's is only a default.
+        user = await userRepository.linkOAuthProvider(existing.id, dto.provider, dto.providerId, existing.avatarUrl ? null : dto.avatarUrl,
           unverified ? { dropPassword: true, name: dto.name } : {});
         if (unverified) await verificationRepository.deleteByUserId(existing.id);
       } else {

@@ -27,4 +27,10 @@ export const notificationRepository = {
 
   markAllRead: (userId: string) =>
     prisma.notification.updateMany({ where: { userId, read: false }, data: { read: true } }),
+
+  /** The invitee's notification of an invitation that was cancelled. */
+  deleteForInvitation: (invitationId: string) =>
+    prisma.notification.deleteMany({
+      where: { type: 'project.invited', metadata: { path: ['invitationId'], equals: invitationId } },
+    }),
 };

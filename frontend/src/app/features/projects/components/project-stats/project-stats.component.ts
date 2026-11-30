@@ -1,6 +1,7 @@
 import { Component, Input, OnInit, OnDestroy } from '@angular/core';
 import { StatsService } from '../../services/stats.service';
 import { InitialsPipe } from '../../../../shared/pipes/initials.pipe';
+import { LoadErrorComponent } from '../../../../shared/components/load-error/load-error.component';
 
 const STATUS_LABELS: Record<string, string> = {
   BACKLOG: 'Backlog', TODO: 'Por hacer',
@@ -22,7 +23,7 @@ const PRIORITY_COLORS: Record<string, string> = {
 @Component({
   selector: 'app-project-stats',
   standalone: true,
-  imports: [InitialsPipe],
+  imports: [InitialsPipe, LoadErrorComponent],
   templateUrl: './project-stats.component.html',
 })
 export class ProjectStatsComponent implements OnInit, OnDestroy {
@@ -38,6 +39,10 @@ export class ProjectStatsComponent implements OnInit, OnDestroy {
   constructor(public statsService: StatsService) {}
 
   ngOnInit(): void {
+    this.reload();
+  }
+
+  reload(): void {
     this.statsService.load(this.projectId).subscribe();
   }
 

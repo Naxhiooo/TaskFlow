@@ -3,28 +3,50 @@ import { userRepository } from '../repositories/user.repository';
 
 // ── Mocks ──────────────────────────────────────────────────────────────
 jest.mock('../config/database.config', () => ({
-  prisma: { user: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() } },
+  prisma: { user: { findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn(), updateMany: jest.fn() } },
 }));
 
 const argsOf = (fn: unknown) => (fn as jest.Mock).mock.calls[0][0];
 
 // ── Tests ──────────────────────────────────────────────────────────────
 describe('userRepository — what may leave the API', () => {
-  it('findPublicById never selects the password hash or the provider ID', async () => {
-    await userRepository.findPublicById('user-1');
+  it('findPublicById never returns the password hash or the provider ID, only whether there is a password', async () => {
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'user-1', name: 'Alex', email: 'a@test.dev', passwordHash: 'hash' });
+
+    const user = await userRepository.findPublicById('user-1');
 
     const { select } = argsOf(prisma.user.findUnique);
     expect(select).toEqual(expect.objectContaining({ id: true, name: true, email: true, provider: true }));
-    expect(select).not.toHaveProperty('passwordHash');
     expect(select).not.toHaveProperty('providerId');
+    expect(user).not.toHaveProperty('passwordHash');
+    expect(user).toEqual(expect.objectContaining({ id: 'user-1', hasPassword: true }));
   });
 
   it('update returns the same public fields', async () => {
-    await userRepository.update('user-1', { name: 'Alex' });
+    (prisma.user.update as jest.Mock).mockResolvedValue({ id: 'user-1', name: 'Alex', passwordHash: null });
 
-    const { select } = argsOf(prisma.user.update);
-    expect(select).not.toHaveProperty('passwordHash');
-    expect(select).not.toHaveProperty('providerId');
+    const user = await userRepository.update('user-1', { name: 'Alex' });
+
+    expect(argsOf(prisma.user.update).select).not.toHaveProperty('providerId');
+    expect(user).not.toHaveProperty('passwordHash');
+    expect(user).toEqual(expect.objectContaining({ hasPassword: false }));
+  });
+});
+
+describe('userRepository.findByEmailAnyCase', () => {
+  it('prefers the exact address', async () => {
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'exact' });
+
+    await expect(userRepository.findByEmailAnyCase('ana@test.dev')).resolves.toEqual({ id: 'exact' });
+    expect(prisma.user.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('otherwise finds the same address in other capitals (accounts from before addresses were lowercased)', async () => {
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.user.findFirst as jest.Mock).mockResolvedValue({ id: 'old' });
+
+    await expect(userRepository.findByEmailAnyCase('ana@test.dev')).resolves.toEqual({ id: 'old' });
+    expect(argsOf(prisma.user.findFirst).where).toEqual({ email: { equals: 'ana@test.dev', mode: 'insensitive' } });
   });
 });
 

@@ -1,4 +1,4 @@
-<div class="page">
+<div class="page" [class.page--board]="activeTab === 'board'">
   @if (projectService.selected(); as project) {
     <header class="page-header">
       <div>
@@ -56,6 +56,13 @@
         <app-activity-feed [projectId]="id" />
       </div>
     }
+  } @else if (projectService.selectedError() === 403 || projectService.selectedError() === 404) {
+    <div class="load-error" role="alert">
+      <p class="load-error-text">Este proyecto no existe o ya no tienes acceso.</p>
+      <a routerLink="/projects" class="btn btn-ghost btn-sm">Ir a mis proyectos</a>
+    </div>
+  } @else if (projectService.selectedError() !== null) {
+    <app-load-error message="No se pudo cargar el proyecto." (retry)="load()" />
   } @else {
     <div class="loading-state">Cargando proyecto...</div>
   }

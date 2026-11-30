@@ -47,6 +47,20 @@ export const projectController = {
     } catch (err) { next(err); }
   },
 
+  cancelInvitation: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      await projectService.cancelInvitation(req.params['projectId'], req.auth!.sub, req.params['invitationId']);
+      sendSuccess(res, null, 'Invitation cancelled');
+    } catch (err) { next(err); }
+  },
+
+  resendInvitation: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const invitation = await projectService.resendInvitation(req.params['projectId'], req.auth!.sub, req.params['invitationId']);
+      sendSuccess(res, invitation, 'Invitation sent again');
+    } catch (err) { next(err); }
+  },
+
   removeMember: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       await projectService.removeMember(req.params['projectId'], req.auth!.sub, req.params['userId']);

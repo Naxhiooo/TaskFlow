@@ -1,4 +1,5 @@
 import { Component, OnInit, OnChanges, OnDestroy, Input, SimpleChanges } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { ProjectService } from '../../services/project.service';
 import { TaskService } from '../../services/task.service';
@@ -7,11 +8,12 @@ import { KanbanBoardComponent } from '../../components/kanban-board/kanban-board
 import { MemberListComponent } from '../../components/member-list/member-list.component';
 import { ActivityFeedComponent } from '../../components/activity-feed/activity-feed.component';
 import { ProjectStatsComponent } from '../../components/project-stats/project-stats.component';
+import { LoadErrorComponent } from '../../../../shared/components/load-error/load-error.component';
 
 @Component({
   selector: 'app-project-detail',
   standalone: true,
-  imports: [KanbanBoardComponent, MemberListComponent, ActivityFeedComponent, ProjectStatsComponent],
+  imports: [RouterLink, KanbanBoardComponent, MemberListComponent, ActivityFeedComponent, ProjectStatsComponent, LoadErrorComponent],
   templateUrl: './project-detail.component.html',
 })
 export class ProjectDetailComponent implements OnInit, OnChanges, OnDestroy {
@@ -29,7 +31,7 @@ export class ProjectDetailComponent implements OnInit, OnChanges, OnDestroy {
   ngOnInit(): void {
     this.load();
 
-    this.socket.connect();
+    // The session owns the connection; the board only joins the project's room.
     this.socket.joinProject(this.id);
 
     this.subs.add(this.socket.onTaskCreated().subscribe((t)  => this.taskService.addFromSocket(t)));
@@ -51,7 +53,7 @@ export class ProjectDetailComponent implements OnInit, OnChanges, OnDestroy {
 
   // Clearing first keeps the previous project's data off screen while the new one loads; the template
   // also rebuilds the tabs, so the board, stats and activity load for the new project.
-  private load(): void {
+  load(): void {
     this.projectService.selected.set(null);
     this.taskService.tasks.set([]);
     this.projectService.loadById(this.id).subscribe();
@@ -60,7 +62,6 @@ export class ProjectDetailComponent implements OnInit, OnChanges, OnDestroy {
 
   ngOnDestroy(): void {
     this.socket.leaveProject(this.id);
-    this.socket.disconnect();
     this.subs.unsubscribe();
   }
 }

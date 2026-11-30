@@ -3,7 +3,7 @@ import { body } from 'express-validator';
 import passport from '../config/passport.config';
 import { authController } from '../controllers/auth.controller';
 import { NO_CONTROL_CHARS, validateRequest } from '../middlewares/validation.middleware';
-import { authRateLimit, verifyEmailRateLimit } from '../middlewares/rate-limit.middleware';
+import { authRateLimit, loginIpRateLimit, loginRateLimit, verifyEmailRateLimit } from '../middlewares/rate-limit.middleware';
 import { authenticate } from '../middlewares/auth.middleware';
 import { AppError } from '../middlewares/error.middleware';
 import { env } from '../config/env.config';
@@ -26,7 +26,8 @@ router.post(
 
 router.post(
   '/login',
-  authRateLimit,
+  loginIpRateLimit,
+  loginRateLimit,
   [
     body('email').trim().toLowerCase().isEmail(),
     body('password').notEmpty(),
@@ -42,7 +43,12 @@ router.post(
   authController.refresh
 );
 
-router.post('/logout', authController.logout);
+router.post(
+  '/logout',
+  [body('refreshToken').isString().notEmpty()],
+  validateRequest,
+  authController.logout
+);
 
 // Verifying needs the password chosen at registration as well as the link (see authService.verifyEmail).
 router.post(

@@ -33,7 +33,7 @@ export class CommentService {
   }
 
   update(projectId: string, taskId: string, commentId: string, dto: IUpdateCommentRequest) {
-    return this.http.patch<IApiResponse<IComment>>(`${this.url(projectId, taskId)}/${commentId}`, dto).pipe(
+    return this.http.put<IApiResponse<IComment>>(`${this.url(projectId, taskId)}/${commentId}`, dto).pipe(
       tap((res) => {
         if (res.data) this.comments.update((list) =>
           list.map((c) => (c.id === commentId ? res.data! : c))

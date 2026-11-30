@@ -9,6 +9,8 @@ export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     provideRouter(routes, withComponentInputBinding(), withPreloading(PreloadAllModules)),
-    provideHttpClient(withInterceptors([authInterceptor, errorInterceptor])),
+    // errorInterceptor goes first so it sees the final outcome, after authInterceptor renews the token and
+    // repeats the request.
+    provideHttpClient(withInterceptors([errorInterceptor, authInterceptor])),
   ],
 };

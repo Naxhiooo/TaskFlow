@@ -30,23 +30,28 @@ export interface ILabel {
 
 export interface ICreateTaskDto {
   title: string;
-  description?: string;
+  description?: string | null;
   status?: TaskStatus;
   priority?: TaskPriority;
-  dueDate?: string;
+  /** Calendar day, YYYY-MM-DD. */
+  dueDate?: string | null;
   assigneeIds?: string[];
   labelIds?: string[];
 }
 
 export interface IUpdateTaskDto {
   title?: string;
-  description?: string;
+  /** null (or blank text) clears it. */
+  description?: string | null;
   status?: TaskStatus;
   priority?: TaskPriority;
+  /** Calendar day, YYYY-MM-DD; null clears it. */
   dueDate?: string | null;
   assigneeIds?: string[];
   position?: number;
   labelIds?: string[];
+  /** updatedAt of the version the client edited: the update answers 409 if the task changed since. */
+  expectedUpdatedAt?: string;
 }
 
 export interface ITaskFilters {

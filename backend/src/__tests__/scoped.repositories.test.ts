@@ -2,19 +2,26 @@ import { prisma } from '../config/database.config';
 import { taskRepository } from '../repositories/task.repository';
 import { commentRepository } from '../repositories/comment.repository';
 import { labelRepository } from '../repositories/label.repository';
+import { userRepository } from '../repositories/user.repository';
 
 // The repositories are the last guard for project isolation: these tests pin the parent scope of every
 // query that takes the ID of a single task, comment or label.
 
 // ── Mocks ──────────────────────────────────────────────────────────────
-jest.mock('../config/database.config', () => ({
-  prisma: {
-    task:      { findFirst: jest.fn(), update: jest.fn(), delete: jest.fn() },
-    comment:   { findFirst: jest.fn(), findMany: jest.fn(), update: jest.fn(), delete: jest.fn() },
-    label:     { findFirst: jest.fn(), count: jest.fn(), update: jest.fn(), delete: jest.fn() },
-    taskLabel: { deleteMany: jest.fn() },
-  },
-}));
+// Task updates run in a transaction: $transaction calls the callback with the same mocked client.
+jest.mock('../config/database.config', () => {
+  const prisma = {
+    task:         { findFirst: jest.fn(), update: jest.fn(), updateMany: jest.fn(), delete: jest.fn() },
+    taskAssignee: { deleteMany: jest.fn(), createMany: jest.fn() },
+    comment:      { findFirst: jest.fn(), findMany: jest.fn(), update: jest.fn(), delete: jest.fn() },
+    label:        { findFirst: jest.fn(), count: jest.fn(), update: jest.fn(), delete: jest.fn() },
+    taskLabel:    { deleteMany: jest.fn() },
+    refreshToken: { deleteMany: jest.fn(), create: jest.fn() },
+    $transaction: jest.fn(),
+  };
+  prisma.$transaction.mockImplementation(async (fn: (tx: typeof prisma) => unknown) => fn(prisma));
+  return { prisma };
+});
 
 const PROJECT = '11111111-1111-4111-8111-111111111111';
 const TASK    = '33333333-3333-4333-8333-333333333333';
@@ -24,6 +31,34 @@ const COMMENT = '55555555-5555-4555-8555-555555555555';
 const whereOf = (fn: unknown) => (fn as jest.Mock).mock.calls[0][0].where;
 
 // ── Tests ──────────────────────────────────────────────────────────────
+describe('userRepository refresh tokens', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('rotates a refresh token only if it is still stored and valid', async () => {
+    (prisma.refreshToken.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
+    const expiresAt = new Date('2030-01-01T00:00:00Z');
+
+    await expect(userRepository.rotateRefreshToken('old', 'user-1', 'new', expiresAt)).resolves.toBe(true);
+
+    expect(whereOf(prisma.refreshToken.deleteMany)).toEqual({ token: 'old', userId: 'user-1', expiresAt: { gt: expect.any(Date) } });
+    expect(prisma.refreshToken.create).toHaveBeenCalledWith({ data: { userId: 'user-1', token: 'new', expiresAt } });
+  });
+
+  it('stores no new token when the old one was already used', async () => {
+    (prisma.refreshToken.deleteMany as jest.Mock).mockResolvedValue({ count: 0 });
+
+    await expect(userRepository.rotateRefreshToken('old', 'user-1', 'new', new Date())).resolves.toBe(false);
+    expect(prisma.refreshToken.create).not.toHaveBeenCalled();
+  });
+
+  it('never deletes with a missing or non-string token (deleteMany would match every row)', async () => {
+    for (const token of [undefined, '', { not: '' }]) {
+      await expect(userRepository.deleteRefreshToken(token)).resolves.toEqual({ count: 0 });
+    }
+    expect(prisma.refreshToken.deleteMany).not.toHaveBeenCalled();
+  });
+});
+
 describe('taskRepository', () => {
   it('finds a task only within its project', async () => {
     await taskRepository.findById(TASK, PROJECT);
@@ -31,8 +66,39 @@ describe('taskRepository', () => {
   });
 
   it('updates a task only within its project', async () => {
+    (prisma.task.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+
     await taskRepository.update(TASK, PROJECT, { title: 'x' });
-    expect(whereOf(prisma.task.update)).toEqual({ id: TASK, projectId: PROJECT });
+
+    expect(whereOf(prisma.task.updateMany)).toEqual({ id: TASK, projectId: PROJECT });
+    expect(whereOf(prisma.task.findFirst)).toEqual({ id: TASK, projectId: PROJECT });
+  });
+
+  it('with the version the client edited, only writes if the task is still that version', async () => {
+    (prisma.task.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+    const version = new Date('2026-11-29T12:00:00.123Z');
+
+    await taskRepository.update(TASK, PROJECT, { title: 'x' }, version);
+
+    const { where, data } = (prisma.task.updateMany as jest.Mock).mock.calls[0][0];
+    expect(where).toEqual({ id: TASK, projectId: PROJECT, updatedAt: { gte: version, lt: new Date(version.getTime() + 1) } });
+    expect(data.updatedAt.getTime()).toBeGreaterThan(version.getTime());
+  });
+
+  it('writes nothing else and returns null when the task changed meanwhile', async () => {
+    (prisma.task.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+
+    await expect(taskRepository.update(TASK, PROJECT, { assigneeIds: [] }, new Date())).resolves.toBeNull();
+    expect(prisma.taskAssignee.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('replaces the assignees in the same transaction', async () => {
+    (prisma.task.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+
+    await taskRepository.update(TASK, PROJECT, { assigneeIds: ['u-1', 'u-2'] });
+
+    expect(prisma.taskAssignee.deleteMany).toHaveBeenCalledWith({ where: { taskId: TASK } });
+    expect(prisma.taskAssignee.createMany).toHaveBeenCalledWith({ data: [{ taskId: TASK, userId: 'u-1' }, { taskId: TASK, userId: 'u-2' }] });
   });
 
   it('deletes a task only within its project', async () => {

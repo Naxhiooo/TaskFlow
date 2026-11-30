@@ -39,9 +39,15 @@
         <div class="member-avatar member-avatar--pending">?</div>
         <div class="member-info">
           <span class="member-name">{{ invite.email }}</span>
-          <span class="member-email">Invitación pendiente</span>
+          <span class="member-email">{{ expiryLabel(invite) }}</span>
         </div>
-        <span class="member-role role--pending">PENDIENTE</span>
+        <span class="member-role role--pending">{{ isExpired(invite) ? 'VENCIDA' : 'PENDIENTE' }}</span>
+        @if (canManageInvite(invite)) {
+          <button type="button" class="btn-icon" [disabled]="busyInvite() === invite.id" (click)="resend(invite)"
+            [title]="isExpired(invite) ? 'Reenviar (7 días más)' : 'Reenviar el correo'">↻</button>
+          <button type="button" class="btn-icon danger" [disabled]="busyInvite() === invite.id" (click)="cancel(invite)"
+            title="Cancelar invitación">✕</button>
+        }
       </li>
     }
   </ul>

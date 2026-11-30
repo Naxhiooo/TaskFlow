@@ -1,6 +1,6 @@
 import { Component, signal } from '@angular/core';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { AuthService } from '../../services/auth.service';
 import { OAuthButtonsComponent } from '../../../../shared/components/oauth-buttons/oauth-buttons.component';
@@ -19,8 +19,11 @@ export class LoginComponent {
   readonly globalError = signal('');
   readonly hasError    = signal(false);
   readonly unverified  = signal(false);
+  /** Sent here because the session could not be renewed. */
+  readonly expired: boolean;
 
-  constructor(private fb: FormBuilder, private auth: AuthService) {
+  constructor(private fb: FormBuilder, private auth: AuthService, route: ActivatedRoute) {
+    this.expired = route.snapshot.queryParamMap.get('reason') === 'expired';
     this.form = this.fb.group({
       email:    ['', [Validators.required, Validators.email]],
       password: ['', Validators.required],

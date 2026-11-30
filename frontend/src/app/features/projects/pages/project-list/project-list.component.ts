@@ -1,8 +1,11 @@
 import { Component, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
+import { HttpErrorResponse } from '@angular/common/http';
 import { ProjectService } from '../../services/project.service';
 import { ToastService } from '../../../../core/services/toast.service';
+import { isReportedGlobally } from '../../../../core/interceptors/error.interceptor';
+import { LoadErrorComponent } from '../../../../shared/components/load-error/load-error.component';
 import { DateFormatPipe } from '../../../../shared/pipes/date-format.pipe';
 import { ConfirmDialogService } from '../../../../shared/services/confirm-dialog.service';
 import { AuthService } from '../../../auth/services/auth.service';
@@ -10,7 +13,7 @@ import { AuthService } from '../../../auth/services/auth.service';
 @Component({
   selector: 'app-project-list',
   standalone: true,
-  imports: [RouterLink, ReactiveFormsModule, DateFormatPipe],
+  imports: [RouterLink, ReactiveFormsModule, DateFormatPipe, LoadErrorComponent],
   templateUrl: './project-list.component.html',
 })
 export class ProjectListComponent implements OnInit {
@@ -32,6 +35,10 @@ export class ProjectListComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.reload();
+  }
+
+  reload(): void {
     this.projectService.loadAll().subscribe();
   }
 
@@ -45,7 +52,9 @@ export class ProjectListComponent implements OnInit {
         this.toast.success('Proyecto creado exitosamente.');
         this.closeModal();
       },
-      error: () => this.toast.error('No se pudo crear el proyecto. Revisa el nombre y la descripción.'),
+      error: (err: unknown) => {
+        if (!isReportedGlobally(err)) this.toast.error('No se pudo crear el proyecto. Revisa el nombre y la descripción.');
+      },
     });
   }
 
@@ -60,6 +69,10 @@ export class ProjectListComponent implements OnInit {
     if (!confirmed) return;
     this.projectService.delete(projectId).subscribe({
       next: () => this.toast.success('Proyecto eliminado.'),
+      error: (err: HttpErrorResponse) => {
+        if (isReportedGlobally(err)) return;
+        this.toast.error(err.status === 403 ? 'Solo el dueño puede eliminar el proyecto.' : 'No se pudo eliminar el proyecto.');
+      },
     });
   }
 

@@ -1,8 +1,11 @@
 import { Pipe, PipeTransform } from '@angular/core';
+import { formatDateOnly } from '../utils/date-only.utils';
 
 @Pipe({ name: 'dateFormat', standalone: true })
 export class DateFormatPipe implements PipeTransform {
-  transform(value: string | Date | null, format: 'short' | 'long' | 'relative' = 'short'): string {
+  transform(value: string | Date | null, format: 'short' | 'long' | 'relative' | 'dateOnly' = 'short'): string {
+    // Due dates are calendar days, not instants: see date-only.utils.
+    if (format === 'dateOnly') return formatDateOnly(value);
     if (!value) return '—';
 
     const date = new Date(value);
