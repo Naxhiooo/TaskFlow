@@ -228,6 +228,13 @@ npm run seed -- --reset-demo     # Load demo data (optional)
 npm run dev                      # → http://localhost:3000
 ```
 
+A database created with `prisma db push` before the migrations recorded the `task_assignees` table already has it. Mark that migration as applied once, then apply the rest:
+
+```bash
+npx prisma migrate resolve --applied 20261130201000_add_task_assignees
+npx prisma migrate deploy
+```
+
 ### 4 — Frontend
 
 ```bash

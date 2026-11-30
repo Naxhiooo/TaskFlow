@@ -72,6 +72,7 @@ model RefreshToken {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([userId])
   @@map("refresh_tokens")
 }
 
@@ -102,6 +103,7 @@ model EmailVerification {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([userId])
   @@map("email_verifications")
 }
 
@@ -132,6 +134,7 @@ model ProjectMember {
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, userId])
+  @@index([userId])
   @@map("project_members")
 }
 
@@ -147,6 +150,7 @@ model ProjectInvitation {
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
+  @@index([projectId])
   @@map("project_invitations")
 }
 
@@ -169,6 +173,8 @@ model Task {
   labels    TaskLabel[]
   assignees TaskAssignee[]
 
+  @@index([projectId])
+  @@index([creatorId])
   @@map("tasks")
 }
 
@@ -180,6 +186,7 @@ model TaskAssignee {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([taskId, userId])
+  @@index([userId])
   @@map("task_assignees")
 }
 
@@ -192,6 +199,7 @@ model Label {
   project Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
   tasks   TaskLabel[]
 
+  @@index([projectId])
   @@map("labels")
 }
 
@@ -203,6 +211,7 @@ model TaskLabel {
   label Label @relation(fields: [labelId], references: [id], onDelete: Cascade)
 
   @@id([taskId, labelId])
+  @@index([labelId])
   @@map("task_labels")
 }
 
@@ -217,5 +226,7 @@ model Comment {
   task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
   author User @relation(fields: [authorId], references: [id])
 
+  @@index([taskId])
+  @@index([authorId])
   @@map("comments")
 }
