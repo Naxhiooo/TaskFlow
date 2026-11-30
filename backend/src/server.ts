@@ -1,7 +1,7 @@
 import { createServer } from 'http';
 import { Server } from 'socket.io';
 import app from './app';
-import { env } from './config/env.config';
+import { env, validateEnv } from './config/env.config';
 import { connectPostgres, disconnectPostgres } from './config/database.config';
 import { connectMongo, disconnectMongo } from './config/mongo.config';
 import { logger } from './utils/logger.utils';
@@ -76,6 +76,15 @@ io.on('connection', (socket) => {
 
 // ── Bootstrap ────────────────────────────────────────
 const bootstrap = async (): Promise<void> => {
+  // A missing, malformed or example setting stops the API here, with every problem listed, before anything
+  // connects.
+  const { errors, warnings } = validateEnv();
+  warnings.forEach((warning) => logger.warn(`Configuration: ${warning}`));
+  if (errors.length) {
+    logger.error(`Invalid configuration, the API will not start:\n  - ${errors.join('\n  - ')}`);
+    process.exit(1);
+  }
+
   try {
     await connectPostgres();
     logger.info('✅ PostgreSQL connected');

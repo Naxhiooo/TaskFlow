@@ -4,10 +4,14 @@ import crypto from 'crypto';
 import { promises as fs } from 'fs';
 import express, { Request, Response, NextFunction, RequestHandler } from 'express';
 import { AppError } from '../middlewares/error.middleware';
+import { env } from './env.config';
 
 const MAX_SIZE_BYTES = 2 * 1024 * 1024; // 2 MB
 
 export const AVATAR_DIR = path.join(process.cwd(), 'uploads', 'avatars');
+
+/** Where avatars are served. The database stores this path plus the file name, relative to the site. */
+export const AVATAR_URL_PATH = '/uploads/avatars/';
 
 // The type of an avatar is decided by its first bytes, never by the file name or the Content-Type the
 // client sends, and the stored file always gets the extension of that type. Anything else (HTML, SVG,
@@ -62,6 +66,18 @@ export const saveAvatar = async (file: Express.Multer.File): Promise<string> => 
 };
 
 const STORED_NAME = /^[0-9a-f]{32}\.(jpg|png|webp)$/;
+
+/**
+ * The file name of one of our uploaded avatars, from the URL stored for it; null for any other avatar (Google,
+ * GitHub…). Accepts the relative path stored now and the absolute URL on APP_URL stored before.
+ */
+export const uploadedAvatarName = (url: string | null | undefined): string | null => {
+  if (!url) return null;
+  const sitePath = url.startsWith(`${env.app.url}/`) ? url.slice(env.app.url.length) : url;
+  if (!sitePath.startsWith(AVATAR_URL_PATH)) return null;
+  const name = sitePath.slice(AVATAR_URL_PATH.length);
+  return STORED_NAME.test(name) ? name : null;
+};
 
 /** Deletes a stored avatar file, given its name. Anything that is not one of our file names is ignored. */
 export const removeAvatarFile = async (name: string): Promise<void> => {

@@ -199,44 +199,58 @@ taskflow/
 - **Node.js 20+**
 - **Docker + Docker Compose** (for the databases)
 
-### 1 — Start the databases
-
-```bash
-docker-compose up -d
-```
-
-Starts PostgreSQL, MongoDB, and Redis with credentials from `.env.example`.
-
-### 2 — Backend
+### 1 — Configure
 
 ```bash
 cd backend
-cp .env.example .env        # Edit: add JWT secrets, SMTP, OAuth keys
-npm install
-npx prisma migrate dev      # Apply schema to PostgreSQL
-npm run seed                # Load demo data (optional but recommended)
-npm run dev                 # → http://localhost:3000
+cp .env.example .env
 ```
 
-### 3 — Frontend
+Edit `backend/.env`: generate the two JWT secrets, choose the database passwords (the same one in `POSTGRES_PASSWORD` and `DATABASE_URL`, and in `MONGO_PASSWORD` and `MONGO_URI`), and add the SMTP account. The Google and GitHub keys are optional: the sign-in pages only show the providers that have them. The API checks this file when it starts, and lists anything missing or still set to an example value.
+
+### 2 — Start the databases
+
+From the repository root:
+
+```bash
+docker compose --env-file backend/.env up -d
+```
+
+Starts PostgreSQL, MongoDB, and Redis with the credentials from `backend/.env`. They listen on 127.0.0.1 only, so other machines on the network cannot reach them.
+
+### 3 — Backend
+
+```bash
+cd backend
+npm install
+npx prisma migrate dev           # Apply schema to PostgreSQL
+npm run seed -- --reset-demo     # Load demo data (optional)
+npm run dev                      # → http://localhost:3000
+```
+
+### 4 — Frontend
 
 ```bash
 cd frontend
 npm install
-npm start                   # → http://localhost:4200
+npm start                        # → http://localhost:4200
 ```
+
+The dev server forwards `/api`, `/socket.io` and `/uploads` to the API on port 3000 (`proxy.conf.json`), so the app uses the same relative addresses as in production.
 
 ---
 
 ## Demo Credentials
 
-After running `npm run seed` from the `backend/` directory:
+`npm run seed -- --reset-demo` (from `backend/`) replaces the demo data: it deletes the `@taskflow.dev` users and the projects they own, and leaves every other account and project alone. It refuses to run with `NODE_ENV=production`.
 
-| Role | Email | Password |
-|------|-------|----------|
-| Owner | `demo@taskflow.dev` | `Demo1234!` |
-| Member | `jordan@taskflow.dev` | `Demo1234!` |
-| QA | `sofia@taskflow.dev` | `Demo1234!` |
+All the demo users share one password, which the seed prints when it finishes: a random one on each run, or `SEED_PASSWORD` from `backend/.env`.
+
+| Role | Email |
+|------|-------|
+| Owner | `demo@taskflow.dev` |
+| Member | `jordan@taskflow.dev` |
+| QA | `sofia@taskflow.dev` |
 
 The seed creates **6 projects**, **73 tasks**, **15 team members**, and **16 comments** with realistic data.
 

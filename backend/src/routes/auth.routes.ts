@@ -7,6 +7,7 @@ import { authRateLimit, loginIpRateLimit, loginRateLimit, verifyEmailRateLimit }
 import { authenticate } from '../middlewares/auth.middleware';
 import { AppError } from '../middlewares/error.middleware';
 import { env } from '../config/env.config';
+import { sendSuccess } from '../utils/response.utils';
 
 const router = Router();
 
@@ -64,6 +65,11 @@ router.post(
 
 router.get('/me', authenticate, authController.me);
 
+// The OAuth providers this API has credentials for: the sign-in pages only show their buttons.
+router.get('/providers', (_req: Request, res: Response) => {
+  sendSuccess(res, { google: env.oauth.google.enabled, github: env.oauth.github.enabled }, 'OAuth providers');
+});
+
 // ── OAuth callback handler ────────────────────────────
 // The tokens go in the URL fragment, not the query string: browsers never send the fragment to a
 // server, so the tokens stay out of server logs and Referer headers. The SPA removes it from the
@@ -79,12 +85,22 @@ export const oauthError = (err: Error, _req: Request, res: Response, _next: Next
   res.redirect(`${env.cors.frontendUrl}/auth/callback#error=${reason}`);
 };
 
+// A provider without credentials has no strategy (see passport.config): send the browser back to the app with a
+// message, instead of failing with 500.
+export const requireProvider = (provider: 'google' | 'github') =>
+  (_req: Request, res: Response, next: NextFunction): void => {
+    if (env.oauth[provider].enabled) { next(); return; }
+    res.redirect(`${env.cors.frontendUrl}/auth/callback#error=oauth_unavailable`);
+  };
+
 // ── Google ────────────────────────────────────────────
 router.get('/google',
+  requireProvider('google'),
   passport.authenticate('google', { scope: ['profile', 'email'], session: false })
 );
 
 router.get('/google/callback',
+  requireProvider('google'),
   passport.authenticate('google', { session: false, failureRedirect: `${env.cors.frontendUrl}/auth/login` }),
   oauthCallback,
   oauthError,
@@ -92,10 +108,12 @@ router.get('/google/callback',
 
 // ── GitHub ────────────────────────────────────────────
 router.get('/github',
+  requireProvider('github'),
   passport.authenticate('github', { scope: ['user:email'], session: false })
 );
 
 router.get('/github/callback',
+  requireProvider('github'),
   passport.authenticate('github', { session: false, failureRedirect: `${env.cors.frontendUrl}/auth/login` }),
   oauthCallback,
   oauthError,

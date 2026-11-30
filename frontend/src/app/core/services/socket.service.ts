@@ -86,7 +86,8 @@ export class SocketService implements OnDestroy {
   }
 
   private create(): Socket {
-    const socket = io(environment.apiUrl.replace('/api/v1', ''), {
+    // The API's origin; with the relative apiUrl (a single domain), the page's own.
+    const socket = io(new URL(environment.apiUrl, window.location.origin).origin, {
       autoConnect: false,
       // Read at every handshake, reconnections included, so it is always the current token.
       auth: (cb) => {
