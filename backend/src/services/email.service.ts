@@ -106,4 +106,41 @@ export const emailService = {
       `,
     });
   },
+
+  sendPasswordResetEmail: async (to: string, rawName: string, token: string): Promise<void> => {
+    // In the fragment, which browsers never send to a server: the token stays out of logs and Referer headers.
+    const resetUrl = `${env.cors.frontendUrl}/auth/reset-password#token=${encodeURIComponent(token)}`;
+    const name     = oneLine(rawName);
+
+    await transporter.verify().catch((err) => { throw new Error(`SMTP connection failed: ${err.message}`); });
+    await transporter.sendMail({
+      from:    env.smtp.from,
+      to,
+      subject: 'Elige una contraseña nueva — TaskFlow',
+      text: [
+        `Hola, ${name}:`,
+        '',
+        `Para elegir una contraseña nueva para tu cuenta de TaskFlow, abre este enlace: ${resetUrl}`,
+        '',
+        'El enlace vence en 1 hora y sirve una sola vez. Si no lo pediste, ignora este correo: tu contraseña actual sigue funcionando.',
+      ].join('\n'),
+      html: `
+        <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; color: #1a1a2e;">
+          <h2 style="color: #6c63ff;">Hola, ${escapeHtml(name)}</h2>
+          <p>Recibimos un pedido para cambiar la contraseña de tu cuenta de TaskFlow. Para elegir una nueva, haz clic en el siguiente botón:</p>
+          <a href="${escapeHtml(resetUrl)}"
+             style="display:inline-block; margin: 24px 0; padding: 12px 28px;
+                    background: #6c63ff; color: #fff; border-radius: 8px;
+                    text-decoration: none; font-weight: 600;">
+            Elegir una contraseña nueva
+          </a>
+          <p style="color: #888; font-size: 13px;">
+            El enlace vence en 1 hora y sirve una sola vez. Si no lo pediste, ignora este correo: tu contraseña actual sigue funcionando.
+          </p>
+          <hr style="border: none; border-top: 1px solid #eee; margin: 24px 0;" />
+          <p style="color: #aaa; font-size: 12px;">TaskFlow — Gestión de proyectos</p>
+        </div>
+      `,
+    });
+  },
 };

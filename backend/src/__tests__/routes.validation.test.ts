@@ -39,7 +39,12 @@ jest.mock('../middlewares/auth.middleware', () => ({
 
 jest.mock('../controllers/auth.controller', () => {
   const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
-  return { authController: { register: ok(), login: ok(), refresh: ok(), logout: ok(), verifyEmail: ok(), me: ok() } };
+  return {
+    authController: {
+      register: ok(), login: ok(), refresh: ok(), logout: ok(), verifyEmail: ok(), me: ok(),
+      resendVerification: ok(), forgotPassword: ok(), resetPassword: ok(),
+    },
+  };
 });
 jest.mock('../controllers/user.controller', () => {
   const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
@@ -113,6 +118,27 @@ const multipart = (fields: Record<string, string>) => {
 };
 
 // ── Tests ──────────────────────────────────────────────────────────────
+describe('account recovery routes', () => {
+  it.each([
+    ['/auth/forgot-password',     { email: 'no-es-un-correo' }],
+    ['/auth/forgot-password',     { email: ['ana@test.dev'] }],
+    ['/auth/resend-verification', {}],
+    ['/auth/reset-password',      { token: 'abc', password: 'corta' }],
+    ['/auth/reset-password',      { token: { $ne: '' }, password: 'unaClaveLarga' }],
+  ])('POST %s refuses %j with 422', async (route, body) => {
+    expect((await json('POST', route, body)).status).toBe(422);
+  });
+
+  it.each([
+    ['/auth/forgot-password',     { email: 'Ana@Test.dev' },                       'forgotPassword'],
+    ['/auth/resend-verification', { email: 'ana@test.dev' },                       'resendVerification'],
+    ['/auth/reset-password',      { token: 'abc', password: 'unaClaveLarga' },     'resetPassword'],
+  ] as const)('POST %s lets a valid body through', async (route, body, handler) => {
+    expect((await json('POST', route, body)).status).toBe(200);
+    expect(authController[handler]).toHaveBeenCalled();
+  });
+});
+
 describe('auth routes', () => {
   it('verify-email needs the password as well as the token', async () => {
     const res = await json('POST', '/auth/verify-email', { token: 'abc' });

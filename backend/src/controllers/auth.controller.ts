@@ -38,6 +38,27 @@ export const authController = {
     } catch (err) { next(err); }
   },
 
+  resendVerification: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const result = await authService.resendVerification(req.body.email);
+      sendSuccess(res, null, result.message);
+    } catch (err) { next(err); }
+  },
+
+  forgotPassword: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const result = await authService.forgotPassword(req.body.email);
+      sendSuccess(res, null, result.message);
+    } catch (err) { next(err); }
+  },
+
+  resetPassword: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const result = await authService.resetPassword(req.body.token, req.body.password);
+      sendSuccess(res, null, result.message);
+    } catch (err) { next(err); }
+  },
+
   me: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const user = await authService.getMe(req.auth!.sub);

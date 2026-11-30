@@ -52,6 +52,7 @@
       @if (fieldError('password')) {
         <span class="field-error">{{ fieldError('password') }}</span>
       }
+      <a routerLink="/auth/forgot-password" class="forgot-link">¿Olvidaste tu contraseña?</a>
     </div>
 
     <button type="submit" class="btn btn-primary btn-full" [class.btn-loading]="loading()" [disabled]="loading()">
