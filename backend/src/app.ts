@@ -7,7 +7,7 @@ import cookieParser from 'cookie-parser';
 import path from 'path';
 import { env } from './config/env.config';
 import { globalRateLimit } from './middlewares/rate-limit.middleware';
-import { errorMiddleware } from './middlewares/error.middleware';
+import { errorMiddleware, notFoundMiddleware } from './middlewares/error.middleware';
 import passport from './config/passport.config';
 import { serveUploads } from './config/upload.config';
 import router from './routes/index';
@@ -26,8 +26,10 @@ app.use(globalRateLimit);
 app.use(passport.initialize());
 
 // ── Parsing ─────────────────────────────────────────
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true }));
+// The largest body the SPA sends is a task with its description: 100 kB leaves plenty of room, and anything
+// bigger answers 413 without being parsed. Avatars are multipart, with their own limit.
+app.use(express.json({ limit: '100kb' }));
+app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 app.use(cookieParser());
 app.use(compression());
 
@@ -41,6 +43,9 @@ app.use('/uploads', serveUploads(path.join(process.cwd(), 'uploads')));
 
 // ── Routes ───────────────────────────────────────────
 app.use('/api/v1', router);
+
+// ── Not found ────────────────────────────────────────
+app.use(notFoundMiddleware);
 
 // ── Error handler ────────────────────────────────────
 app.use(errorMiddleware);

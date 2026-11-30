@@ -10,8 +10,11 @@ const router = Router({ mergeParams: true });
 router.use(authenticate, requireProjectAccess());
 
 const labelValidation = [
-  body('name').trim().notEmpty().withMessage('Name is required'),
-  body('color').trim().notEmpty().matches(/^#[0-9a-fA-F]{6}$/).withMessage('Color must be a hex color'),
+  body('name').isString().withMessage('Name is required').bail()
+    .trim().notEmpty().withMessage('Name is required')
+    .isLength({ max: 50 }).withMessage('Name must be 50 characters or fewer'),
+  body('color').isString().withMessage('Color must be a hex color').bail()
+    .trim().matches(/^#[0-9a-fA-F]{6}$/).withMessage('Color must be a hex color'),
 ];
 
 router.get('/',            labelController.getAll);

@@ -184,6 +184,60 @@ describe('label-task routes follow the rule for editing the task', () => {
   });
 });
 
+describe('input validation of tasks, comments, labels and invitations', () => {
+  beforeEach(() => {
+    findMember.mockResolvedValue({ role: 'OWNER' });
+    findTask.mockResolvedValue({ creatorId: USER, assignees: [] });
+  });
+
+  const tasks    = `/projects/${PROJECT}/tasks`;
+  const comments = `/projects/${PROJECT}/tasks/${TASK}/comments`;
+
+  it.each([
+    ['POST', tasks,                       { title: 'x'.repeat(201) }],
+    ['POST', tasks,                       { title: ['Tarea'] }],
+    ['POST', tasks,                       { title: 'Tarea', description: 'x'.repeat(10001) }],
+    ['POST', tasks,                       { title: 'Tarea', assigneeIds: 'todos' }],
+    ['POST', tasks,                       { title: 'Tarea', assigneeIds: ['no-es-un-id'] }],
+    ['POST', tasks,                       { title: 'Tarea', labelIds: Array(51).fill(LABEL) }],
+    ['PUT',  `${tasks}/${TASK}`,          { position: -1 }],
+    ['PUT',  `${tasks}/${TASK}`,          { position: 'arriba' }],
+    ['POST', comments,                    { content: 'x'.repeat(5001) }],
+    ['POST', comments,                    { content: { $ne: '' } }],
+    ['POST', comments,                    { content: 'Hola', mentionIds: ['@ana'] }],
+    ['PUT',  `${comments}/${COMMENT}`,    { content: '   ' }],
+    ['POST', `/projects/${PROJECT}/labels`, { name: 'x'.repeat(51), color: '#123456' }],
+    ['POST', `/projects/${PROJECT}/labels`, { name: 'Bug', color: 'rojo' }],
+    ['POST', '/projects/invitations/accept', { token: { $gt: '' } }],
+  ])('%s %s refuses %j with 422', async (method, path, json) => {
+    const res = await send(method, path, { json });
+
+    expect(res.status).toBe(422);
+    expect(handlers().filter((handler) => handler.mock.calls.length)).toHaveLength(0);
+  });
+
+  it.each([
+    ['?status=ARCHIVADA'],
+    ['?priority=URGENTE'],
+    ['?assigneeId=ana'],
+    ['?status=TODO&status=DONE'],
+    [`?search=${'x'.repeat(201)}`],
+  ])('GET tasks%s refuses the filter with 422 instead of reaching the database', async (filters) => {
+    const res = await send('GET', tasks + filters);
+
+    expect(res.status).toBe(422);
+    expect(taskController.getAll).not.toHaveBeenCalled();
+  });
+
+  it('lets valid bodies and filters through', async () => {
+    expect((await send('POST', tasks, { json: { title: 'Tarea', assigneeIds: [USER], labelIds: [LABEL] } })).status).toBe(200);
+    expect((await send('PUT', `${tasks}/${TASK}`, { json: { status: 'DONE', position: 3 } })).status).toBe(200);
+    expect((await send('GET', `${tasks}?status=TODO&priority=HIGH&assigneeId=${USER}&search=login`)).status).toBe(200);
+    expect((await send('POST', comments, { json: { content: 'Hola', mentionIds: [OTHER] } })).status).toBe(200);
+    expect((await send('POST', `/projects/${PROJECT}/labels`, { json: { name: 'Bug', color: '#ff0000' } })).status).toBe(200);
+  });
+});
+
 describe('project create and update', () => {
   beforeEach(() => findMember.mockResolvedValue({ role: 'OWNER' }));
 
