@@ -39,7 +39,7 @@ jobs:
       JWT_ACCESS_SECRET: ci-access-secret-only-for-the-tests-000000000000
       JWT_REFRESH_SECRET: ci-refresh-secret-only-for-the-tests-00000000000
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -68,7 +68,7 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
