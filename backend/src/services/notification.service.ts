@@ -1,11 +1,35 @@
 import { notificationRepository } from '../repositories/notification.repository';
+import { projectRepository } from '../repositories/project.repository';
 import { getIo } from '../config/io.config';
-import { ICreateNotificationDto } from '../interfaces/notification.interface';
+import { ICreateNotificationDto, INotification } from '../interfaces/notification.interface';
+
+type StoredNotification = Awaited<ReturnType<typeof notificationRepository.create>>;
+
+/** An invitation reaches someone who is not a member yet: it carries the project's name itself. */
+const invitedProjectName = (n: StoredNotification): string | null => {
+  if (n.type !== 'project.invited' || !n.metadata || typeof n.metadata !== 'object' || Array.isArray(n.metadata)) return null;
+  const name = n.metadata['projectName'];
+  return typeof name === 'string' ? name : null;
+};
+
+/**
+ * The bell shows the name of each notification's project, read now (so a renamed project shows its new
+ * name), and only for projects the user is still a member of: for any other project it is null, and the bell
+ * does not offer to open it.
+ */
+const withProjectNames = async (userId: string, items: StoredNotification[]) => {
+  const ids = [...new Set(items.flatMap((n) => (n.projectId ? [n.projectId] : [])))];
+  const names = new Map((await projectRepository.findNamesForMember(userId, ids)).map((p) => [p.id, p.name]));
+  return items.map((n) => ({
+    ...n,
+    projectName: (n.projectId ? names.get(n.projectId) : undefined) ?? invitedProjectName(n),
+  }));
+};
 
 export const notificationService = {
   send: async (dto: ICreateNotificationDto) => {
-    const notification = await notificationRepository.create(dto);
-    getIo()?.to(`user:${dto.userId}`).emit('notification', notification as any);
+    const [notification] = await withProjectNames(dto.userId, [await notificationRepository.create(dto)]);
+    getIo()?.to(`user:${dto.userId}`).emit('notification', notification as unknown as INotification);
     return notification;
   },
 
@@ -14,7 +38,7 @@ export const notificationService = {
       notificationRepository.findByUser(userId, limit, skip),
       notificationRepository.countByUser(userId),
     ]);
-    return { items, total, hasMore: skip + items.length < total };
+    return { items: await withProjectNames(userId, items), total, hasMore: skip + items.length < total };
   },
 
   countUnread: (userId: string) =>

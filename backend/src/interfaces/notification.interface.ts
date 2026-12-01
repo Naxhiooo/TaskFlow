@@ -11,6 +11,8 @@ export interface INotification {
   taskId:    string | null;
   metadata:  Record<string, unknown> | null;
   createdAt: Date;
+  /** The project's name, while the user is a member of it (an invitation: the project they were invited to). */
+  projectName?: string | null;
 }
 
 export interface ICreateNotificationDto {

@@ -50,4 +50,63 @@ describe('TaskService', () => {
 
     expect(service.tasks()).toEqual([task('t2', 'DONE')]);
   });
+
+  it('keeps a single copy of a task created here, whichever arrives first: the answer or the event', () => {
+    const created = { ...task('t1'), updatedAt: '2026-12-01T10:00:00.000Z' };
+
+    service.addFromSocket(created);
+    service.create('p1', { title: 't1' }).subscribe();
+    backend.expectOne(URL).flush({ success: true, message: 'ok', data: created });
+    service.addFromSocket(created);
+
+    expect(service.tasks()).toEqual([created]);
+  });
+
+  it('keeps the newest version of a task when an older one arrives late', () => {
+    const at = (status: ITask['status'], second: number) => ({ ...task('t1', status), updatedAt: `2026-12-01T10:00:0${second}.000Z` });
+    service.tasks.set([at('TODO', 0)]);
+
+    service.update('p1', 't1', { status: 'IN_PROGRESS' }).subscribe();
+    // Someone else's later change arrives before the answer to this one.
+    service.updateFromSocket(at('DONE', 5));
+    backend.expectOne(`${URL}/t1`).flush({ success: true, message: 'ok', data: at('IN_PROGRESS', 2) });
+
+    expect(service.tasks()).toEqual([at('DONE', 5)]);
+  });
+
+  it('applies a change without a version at once: a card moved here before it is saved', () => {
+    service.tasks.set([{ ...task('t1'), updatedAt: '2026-12-01T10:00:00.000Z' }]);
+
+    service.updateFromSocket({ id: 't1', status: 'DONE', position: 3 });
+
+    expect(service.tasks()[0]).toMatchObject({ status: 'DONE', position: 3 });
+  });
+
+  it('does not bring back a task deleted while an answer about it was on its way', () => {
+    service.tasks.set([task('t1')]);
+
+    service.update('p1', 't1', { status: 'DONE' }).subscribe();
+    service.removeFromSocket('t1');
+    backend.expectOne(`${URL}/t1`).flush({ success: true, message: 'ok', data: task('t1', 'DONE') });
+
+    expect(service.tasks()).toEqual([]);
+  });
+
+  it('reads the board again without showing it as loading, and drops an answer for a board no longer shown', () => {
+    service.loadByProject('p1').subscribe();
+    backend.expectOne(URL).flush({ success: true, message: 'ok', data: [task('t1')] });
+
+    service.refresh('p1').subscribe();
+    expect(service.loading()).toBe(false);
+    backend.expectOne(URL).flush({ success: true, message: 'ok', data: [task('t1'), task('t2')] });
+    expect(service.tasks().map((t) => t.id)).toEqual(['t1', 't2']);
+
+    // The user opens another project before the answer arrives.
+    service.refresh('p1').subscribe();
+    service.loadByProject('p2').subscribe();
+    backend.expectOne(URL).flush({ success: true, message: 'ok', data: [task('t1')] });
+    backend.expectOne('/api/v1/projects/p2/tasks').flush({ success: true, message: 'ok', data: [task('t5')] });
+
+    expect(service.tasks().map((t) => t.id)).toEqual(['t5']);
+  });
 });

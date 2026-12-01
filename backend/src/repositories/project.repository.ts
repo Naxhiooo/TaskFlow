@@ -19,6 +19,12 @@ export const projectRepository = {
   findById: (id: string) =>
     prisma.project.findUnique({ where: { id }, include: projectInclude }),
 
+  /** ID and name of the projects among `ids` that the user is a member of. */
+  findNamesForMember: async (userId: string, ids: string[]): Promise<Array<{ id: string; name: string }>> =>
+    ids.length
+      ? prisma.project.findMany({ where: { id: { in: ids }, members: { some: { userId } } }, select: { id: true, name: true } })
+      : [],
+
   findBySlug: (slug: string) =>
     prisma.project.findUnique({ where: { slug } }),
 

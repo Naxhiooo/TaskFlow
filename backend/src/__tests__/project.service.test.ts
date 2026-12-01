@@ -7,6 +7,8 @@ import { invitationRepository } from '../repositories/invitation.repository';
 import { notificationRepository } from '../repositories/notification.repository';
 import { emailService } from '../services/email.service';
 import { notificationService } from '../services/notification.service';
+import { realtime } from '../services/realtime.service';
+import { taskRepository } from '../repositories/task.repository';
 import { AppError } from '../middlewares/error.middleware';
 
 // ── Mocks ──────────────────────────────────────────────────────────────
@@ -17,6 +19,8 @@ jest.mock('../repositories/invitation.repository');
 jest.mock('../repositories/notification.repository');
 jest.mock('../services/email.service');
 jest.mock('../services/notification.service');
+jest.mock('../services/realtime.service');
+jest.mock('../repositories/task.repository');
 
 const PROJECT = '11111111-1111-4111-8111-111111111111';
 
@@ -194,6 +198,20 @@ describe('projectService.removeMember', () => {
     await projectService.removeMember(PROJECT, 'owner-1', 'member-1');
 
     expect(projectRepository.removeMember).toHaveBeenCalledWith(PROJECT, 'member-1', 'ex@test.dev');
+  });
+
+  it('takes their open connections out of the project\'s room, and updates the cards they were on', async () => {
+    (projectRepository.findMember as jest.Mock).mockResolvedValue({ userId: 'member-1', role: Role.MEMBER });
+    (userRepository.findById as jest.Mock).mockResolvedValue({ id: 'member-1', email: 'ex@test.dev' });
+    (taskRepository.idsAssignedTo as jest.Mock).mockResolvedValue(['task-1', 'task-2']);
+
+    await projectService.removeMember(PROJECT, 'owner-1', 'member-1');
+
+    // The assignments are read before they are dropped.
+    expect((taskRepository.idsAssignedTo as jest.Mock).mock.invocationCallOrder[0])
+      .toBeLessThan((projectRepository.removeMember as jest.Mock).mock.invocationCallOrder[0]);
+    expect(realtime.removeFromProject).toHaveBeenCalledWith(PROJECT, 'member-1');
+    expect(realtime.tasksChanged).toHaveBeenCalledWith(PROJECT, ['task-1', 'task-2']);
   });
 });
 

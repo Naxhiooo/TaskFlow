@@ -68,14 +68,3 @@
 </div>
 
 } <!-- end @else loading -->
-
-@if (modalOpen()) {
-  <app-task-modal
-    [projectId]="projectId"
-    [members]="members"
-    [task]="modalTask()"
-    [defaultStatus]="modalDefaultStatus()"
-    [currentUserRole]="currentUserRole"
-    (closed)="closeModal()"
-    (saved)="closeModal()" />
-}

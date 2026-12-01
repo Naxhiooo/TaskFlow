@@ -18,6 +18,14 @@ export const taskRepository = {
   findById: (id: string, projectId: string) =>
     prisma.task.findFirst({ where: { id, projectId }, include: taskInclude }),
 
+  findManyByIds: (ids: string[], projectId: string) =>
+    prisma.task.findMany({ where: { id: { in: ids }, projectId }, include: taskInclude }),
+
+  /** The IDs of the project's tasks the user is assigned to. */
+  idsAssignedTo: async (userId: string, projectId: string): Promise<string[]> =>
+    (await prisma.task.findMany({ where: { projectId, assignees: { some: { userId } } }, select: { id: true } }))
+      .map((task) => task.id),
+
   findByProject: (
     projectId: string,
     filters?: { status?: TaskStatus; priority?: TaskPriority; assigneeId?: string; search?: string }

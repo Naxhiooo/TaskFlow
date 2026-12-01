@@ -3,7 +3,7 @@ import { formatDateOnly } from '../utils/date-only.utils';
 
 @Pipe({ name: 'dateFormat', standalone: true })
 export class DateFormatPipe implements PipeTransform {
-  transform(value: string | Date | null, format: 'short' | 'long' | 'relative' | 'dateOnly' = 'short'): string {
+  transform(value: string | Date | null, format: 'short' | 'long' | 'relative' | 'dateOnly' | 'dateTime' = 'short'): string {
     // Due dates are calendar days, not instants: see date-only.utils.
     if (format === 'dateOnly') return formatDateOnly(value);
     if (!value) return '—';
@@ -13,6 +13,7 @@ export class DateFormatPipe implements PipeTransform {
 
     if (format === 'relative') return this.toRelative(date);
     if (format === 'long')     return date.toLocaleDateString('es-ES', { year: 'numeric', month: 'long', day: 'numeric' });
+    if (format === 'dateTime') return date.toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' });
 
     return date.toLocaleDateString('es-ES', { year: 'numeric', month: 'short', day: 'numeric' });
   }

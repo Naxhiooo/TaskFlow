@@ -17,11 +17,18 @@
 
       <ul class="notif-list">
         @for (n of notifService.notifications(); track n.id) {
-          <li class="notif-item" [class.notif-item--unread]="!n.read" (click)="onNotifClick(n)">
+          <li class="notif-item" [class.notif-item--unread]="!n.read" [class.notif-item--static]="!canOpen(n)" (click)="onNotifClick(n)">
             <span class="notif-icon">{{ icon(n.type) }}</span>
             <div class="notif-content">
               <p class="notif-title">{{ n.title }}</p>
               <p class="notif-body">{{ n.body }}</p>
+              <p class="notif-meta">
+                @if (n.projectName) {
+                  <span class="notif-project">{{ n.projectName }}</span>
+                  <span aria-hidden="true">·</span>
+                }
+                <time [attr.datetime]="n.createdAt" [title]="n.createdAt | dateFormat:'dateTime'">{{ n.createdAt | dateFormat:'relative' }}</time>
+              </p>
               @if (n.type === 'project.invited') {
                 <div class="notif-actions">
                   <button class="notif-btn notif-btn--accept"

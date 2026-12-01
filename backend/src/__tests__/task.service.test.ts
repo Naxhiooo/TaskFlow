@@ -4,6 +4,7 @@ import { labelRepository } from '../repositories/label.repository';
 import { projectRepository } from '../repositories/project.repository';
 import { activityRepository } from '../repositories/activity.repository';
 import { notificationService } from '../services/notification.service';
+import { realtime } from '../services/realtime.service';
 import { userRepository } from '../repositories/user.repository';
 import { AppError } from '../middlewares/error.middleware';
 
@@ -13,6 +14,7 @@ jest.mock('../repositories/label.repository');
 jest.mock('../repositories/project.repository');
 jest.mock('../repositories/activity.repository');
 jest.mock('../services/notification.service');
+jest.mock('../services/realtime.service');
 jest.mock('../repositories/user.repository');
 
 const mockTask = {
@@ -85,6 +87,14 @@ describe('taskService.create', () => {
 
     expect(taskRepository.create).toHaveBeenCalledWith('proj-1', 'user-1', expect.objectContaining({ title: 'Fix login bug' }));
     expect(activityRepository.create).toHaveBeenCalledWith(expect.objectContaining({ action: 'task.created' }));
+  });
+
+  it('sends the new task to the project\'s open boards', async () => {
+    (taskRepository.create as jest.Mock).mockResolvedValue(mockTask);
+
+    await taskService.create('proj-1', 'user-1', { title: 'Fix login bug' });
+
+    expect(realtime.taskCreated).toHaveBeenCalledWith('proj-1', mockTask);
   });
 
   it('sends assignment notification to new assignees (excluding creator)', async () => {
@@ -271,6 +281,19 @@ describe('taskService.update — change detection', () => {
     expect(taskRepository.update).not.toHaveBeenCalled();
   });
 
+  it('sends the saved version to the project\'s open boards, and nothing when the save is refused', async () => {
+    setup({ title: 'Saved' });
+
+    await taskService.update('task-1', 'user-1', 'proj-1', { title: 'Saved' });
+    expect(realtime.taskUpdated).toHaveBeenCalledWith('proj-1', expect.objectContaining({ id: 'task-1', title: 'Saved' }));
+
+    jest.clearAllMocks();
+    setup();
+    (taskRepository.update as jest.Mock).mockResolvedValue(null);
+    await expect(taskService.update('task-1', 'user-1', 'proj-1', { title: 'x' })).rejects.toMatchObject({ statusCode: 409 });
+    expect(realtime.taskUpdated).not.toHaveBeenCalled();
+  });
+
   it('passes the edited version to the repository when it is the current one', async () => {
     setup();
 
@@ -332,6 +355,7 @@ describe('taskService.delete', () => {
 
     expect(taskRepository.delete).toHaveBeenCalledWith('task-1', 'proj-1');
     expect(activityRepository.create).toHaveBeenCalledWith(expect.objectContaining({ action: 'task.deleted' }));
+    expect(realtime.taskDeleted).toHaveBeenCalledWith('proj-1', 'task-1');
   });
 
   it('throws 404 and deletes nothing when the task is not in the project', async () => {
@@ -339,5 +363,6 @@ describe('taskService.delete', () => {
 
     await expect(taskService.delete('task-1', 'user-1', 'proj-2')).rejects.toThrow(new AppError('Task not found', 404));
     expect(taskRepository.delete).not.toHaveBeenCalled();
+    expect(realtime.taskDeleted).not.toHaveBeenCalled();
   });
 });

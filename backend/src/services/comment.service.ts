@@ -2,6 +2,7 @@ import { commentRepository } from '../repositories/comment.repository';
 import { taskRepository } from '../repositories/task.repository';
 import { projectRepository } from '../repositories/project.repository';
 import { notificationService } from './notification.service';
+import { realtime } from './realtime.service';
 import { userRepository } from '../repositories/user.repository';
 import { AppError } from '../middlewares/error.middleware';
 import { isUuid } from '../utils/id.utils';
@@ -23,6 +24,8 @@ export const commentService = {
     if (!Array.isArray(mentionIds)) throw new AppError('mentionIds must be a list of user IDs', 400);
 
     const comment = await commentRepository.create(taskId, authorId, content);
+    // The task's card counts its comments.
+    await realtime.tasksChanged(projectId, [taskId]);
     const author  = await userRepository.findById(authorId);
 
     if (author) {
@@ -71,6 +74,8 @@ export const commentService = {
   delete: async (id: string, userId: string, taskId: string, projectId: string) => {
     const comment = await findCommentInTask(id, taskId, projectId);
     if (comment.authorId !== userId) throw new AppError('Forbidden', 403);
-    return commentRepository.delete(id, taskId);
+    const deleted = await commentRepository.delete(id, taskId);
+    await realtime.tasksChanged(projectId, [taskId]);
+    return deleted;
   },
 };

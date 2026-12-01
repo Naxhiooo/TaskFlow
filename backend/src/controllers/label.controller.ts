@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { labelRepository } from '../repositories/label.repository';
 import { taskRepository } from '../repositories/task.repository';
+import { realtime } from '../services/realtime.service';
 import { AppError } from '../middlewares/error.middleware';
 import { sendSuccess, sendCreated } from '../utils/response.utils';
 import { isUuid } from '../utils/id.utils';
@@ -41,6 +42,8 @@ export const labelController = {
       const { name, color } = req.body;
       await findLabelInProject(labelId, projectId);
       const label = await labelRepository.update(labelId, projectId, name, color);
+      // The cards that carry it show its new name and color.
+      await realtime.tasksChanged(projectId, await labelRepository.taskIdsWith(labelId));
       sendSuccess(res, label, 'Label updated');
     } catch (err) { next(err); }
   },
@@ -49,7 +52,10 @@ export const labelController = {
     try {
       const { projectId, labelId } = req.params;
       await findLabelInProject(labelId, projectId);
+      // Read before deleting it, which takes it off its tasks.
+      const taskIds = await labelRepository.taskIdsWith(labelId);
       await labelRepository.delete(labelId, projectId);
+      await realtime.tasksChanged(projectId, taskIds);
       sendSuccess(res, null, 'Label deleted');
     } catch (err) { next(err); }
   },
@@ -59,6 +65,7 @@ export const labelController = {
       const { projectId, taskId, labelId } = req.params;
       await assertTaskAndLabelInProject(taskId, labelId, projectId);
       await labelRepository.addToTask(taskId, labelId);
+      await realtime.tasksChanged(projectId, [taskId]);
       sendSuccess(res, null, 'Label added');
     } catch (err) { next(err); }
   },
@@ -73,6 +80,7 @@ export const labelController = {
       // to, so a label attached before labels were scoped can still be taken off, and removing a link
       // that is already gone (e.g. the label was just deleted) is not an error.
       await labelRepository.removeFromTask(taskId, labelId, projectId);
+      await realtime.tasksChanged(projectId, [taskId]);
       sendSuccess(res, null, 'Label removed');
     } catch (err) { next(err); }
   },

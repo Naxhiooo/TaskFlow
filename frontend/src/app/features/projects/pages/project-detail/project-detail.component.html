@@ -35,7 +35,7 @@
 
     @if (activeTab === 'board') {
       <div class="tab-content">
-        <app-kanban-board [projectId]="id" />
+        <app-kanban-board [projectId]="id" (openTask)="openTask($event)" (newTask)="newTask($event)" />
       </div>
     }
 
@@ -55,6 +55,19 @@
       <div class="tab-content">
         <app-activity-feed [projectId]="id" />
       </div>
+    }
+
+    @if (modalOpen()) {
+      @for (key of [modalKey()]; track key) {
+        <app-task-modal
+          [projectId]="id"
+          [members]="members"
+          [task]="modalTask()"
+          [defaultStatus]="modalDefaultStatus()"
+          [currentUserRole]="currentUserRole"
+          (closed)="closeModal()"
+          (saved)="closeModal()" />
+      }
     }
   } @else if (projectService.selectedError() === 403 || projectService.selectedError() === 404) {
     <div class="load-error" role="alert">

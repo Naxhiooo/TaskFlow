@@ -5,6 +5,8 @@ import { invitationRepository } from '../repositories/invitation.repository';
 import { activityRepository } from '../repositories/activity.repository';
 import { emailService } from './email.service';
 import { notificationService } from './notification.service';
+import { realtime } from './realtime.service';
+import { taskRepository } from '../repositories/task.repository';
 import { notificationRepository } from '../repositories/notification.repository';
 import { logger } from '../utils/logger.utils';
 import { AppError } from '../middlewares/error.middleware';
@@ -265,7 +267,11 @@ export const projectService = {
     const user = await userRepository.findById(userId);
     if (!user) throw new AppError('Member not found', 404);
 
+    // Leaving drops their assignments: those cards stop showing them on every open board.
+    const assigned = await taskRepository.idsAssignedTo(userId, projectId);
     await projectRepository.removeMember(projectId, userId, user.email);
+    realtime.removeFromProject(projectId, userId);
+    await realtime.tasksChanged(projectId, assigned);
     await activityRepository.create({
       action: 'member.removed', projectId,
       userId: removerId, entityId: userId, entityType: 'member', metadata: { name: user.name },

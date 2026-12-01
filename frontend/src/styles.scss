@@ -416,6 +416,10 @@ ul { list-style: none; }
 .notif-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-primary); flex-shrink: 0; margin-top: 6px; }
 .notif-empty { padding: 24px; text-align: center; color: var(--color-text-muted); font-size: 13px; }
 .notif-body { white-space: normal !important; }
+.notif-item--static { cursor: default; }
+.notif-meta { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 11px; color: var(--color-text-muted); min-width: 0; }
+.notif-project { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.notif-meta time { flex-shrink: 0; }
 .notif-actions { display: flex; gap: 6px; margin-top: 8px; }
 .notif-btn { padding: 4px 10px; border-radius: var(--radius); font-size: 12px; font-weight: 600; cursor: pointer; border: none; transition: opacity .15s; }
 .notif-btn:disabled { opacity: .5; cursor: not-allowed; }

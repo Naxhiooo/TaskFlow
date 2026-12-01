@@ -1,4 +1,4 @@
-import { Component, Input, NgZone, ViewChild, ElementRef, OnDestroy, computed, signal } from '@angular/core';
+import { Component, EventEmitter, Input, NgZone, Output, ViewChild, ElementRef, OnDestroy, computed, signal } from '@angular/core';
 import { CdkDragDrop, CdkDragMove, DragDropModule } from '@angular/cdk/drag-drop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ToastService } from '../../../../core/services/toast.service';
@@ -6,9 +6,7 @@ import { isReportedGlobally } from '../../../../core/interceptors/error.intercep
 import { LoadErrorComponent } from '../../../../shared/components/load-error/load-error.component';
 import { TaskService } from '../../services/task.service';
 import { ProjectService } from '../../services/project.service';
-import { AuthService } from '../../../auth/services/auth.service';
 import { TaskCardComponent } from '../task-card/task-card.component';
-import { TaskModalComponent } from '../task-modal/task-modal.component';
 import { KanbanFiltersComponent } from '../kanban-filters/kanban-filters.component';
 import { StatusLabelPipe } from '../../../../shared/pipes/status-label.pipe';
 import { ITask, ITaskFilters, TASK_STATUS_ORDER, TaskStatus } from '../../../../shared/interfaces/task.interface';
@@ -20,19 +18,19 @@ const MAX_SPEED   = 18;  // max px scrolled per animation frame
 @Component({
   selector: 'app-kanban-board',
   standalone: true,
-  imports: [DragDropModule, TaskCardComponent, TaskModalComponent, KanbanFiltersComponent, StatusLabelPipe, LoadErrorComponent],
+  imports: [DragDropModule, TaskCardComponent, KanbanFiltersComponent, StatusLabelPipe, LoadErrorComponent],
   templateUrl: './kanban-board.component.html',
 })
 export class KanbanBoardComponent implements OnDestroy {
   @Input() projectId!: string;
+  /** The project's page opens the task modal, which all of its views share. */
+  @Output() openTask = new EventEmitter<ITask>();
+  @Output() newTask  = new EventEmitter<TaskStatus>();
 
   @ViewChild('boardRef') boardRef!: ElementRef<HTMLElement>;
 
   readonly columns = TASK_STATUS_ORDER;
 
-  readonly modalOpen          = signal(false);
-  readonly modalTask          = signal<ITask | null>(null);
-  readonly modalDefaultStatus = signal<TaskStatus>('TODO');
   readonly activeFilters      = signal<ITaskFilters>({});
 
   private dragging    = false;
@@ -42,16 +40,9 @@ export class KanbanBoardComponent implements OnDestroy {
   constructor(
     public  taskService:    TaskService,
     public  projectService: ProjectService,
-    private auth:           AuthService,
     private zone:           NgZone,
     private toast:          ToastService,
   ) {}
-
-  get currentUserRole(): 'OWNER' | 'ADMIN' | 'MEMBER' {
-    const uid  = this.auth.currentUser()?.id;
-    const role = this.projectService.selected()?.members?.find((m) => m.userId === uid)?.role;
-    return (role as 'OWNER' | 'ADMIN' | 'MEMBER') ?? 'MEMBER';
-  }
 
   ngOnDestroy(): void {
     this.stopScroll();
@@ -159,19 +150,11 @@ export class KanbanBoardComponent implements OnDestroy {
   }
 
   openCreate(status: TaskStatus): void {
-    this.modalTask.set(null);
-    this.modalDefaultStatus.set(status);
-    this.modalOpen.set(true);
+    this.newTask.emit(status);
   }
 
   openEdit(task: ITask): void {
-    this.modalTask.set(task);
-    this.modalOpen.set(true);
-  }
-
-  closeModal(): void {
-    this.modalOpen.set(false);
-    this.modalTask.set(null);
+    this.openTask.emit(task);
   }
 
   // Returns speed (1–MAX_SPEED) based on distance from edge
