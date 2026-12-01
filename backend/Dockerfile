@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ── Build: dependencies, Prisma client and TypeScript ──────────────────────────
-FROM node:22-alpine AS build
+FROM node:25-alpine AS build
 RUN apk add --no-cache openssl
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -13,7 +13,7 @@ COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
 # ── Runtime: the compiled API and its production dependencies, without root ─────
-FROM node:22-alpine
+FROM node:25-alpine
 RUN apk add --no-cache openssl
 WORKDIR /app
 ENV NODE_ENV=production
