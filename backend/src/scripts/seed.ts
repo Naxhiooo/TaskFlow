@@ -2,21 +2,27 @@
  * Seed script — carga datos de demo para TaskFlow.
  *
  * Crea:
- *   - 15 usuarios (owner + 14 miembros)
+ *   - 15 usuarios demo, con correos @taskflow.dev (owner + 14 miembros)
  *   - 6 proyectos con tareas en todos los estados
  *   - Etiquetas, comentarios con hilos reales
  *
  * Uso:
- *   npx ts-node -r tsconfig-paths/register src/scripts/seed.ts
+ *   npm run seed -- --reset-demo
  *
- * ADVERTENCIA: limpia los datos existentes antes de insertar.
+ * Reemplaza solo los datos demo: borra los usuarios @taskflow.dev y los proyectos de los que son dueños, y no
+ * toca ningún otro usuario ni proyecto. Se niega a correr con NODE_ENV=production. Todos los usuarios demo
+ * tienen la contraseña SEED_PASSWORD o, si no está definida, una aleatoria que se muestra al final.
  */
 
+import 'dotenv/config';
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
-import { PrismaClient, TaskStatus, TaskPriority, Role } from '@prisma/client';
+import { Prisma, PrismaClient, TaskStatus, TaskPriority, Role } from '@prisma/client';
 
 const prisma = new PrismaClient();
-const DEMO_PASSWORD = 'Demo1234!';
+const DEMO_DOMAIN = '@taskflow.dev';
+const RESET_FLAG = '--reset-demo';
+const DEMO_PASSWORD = process.env.SEED_PASSWORD?.trim() || crypto.randomBytes(9).toString('base64url');
 
 function slug(name: string) {
   return name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '') + '-' + Math.random().toString(36).slice(2, 6);
@@ -59,23 +65,29 @@ async function createTasks(tasks: TaskInput[], projectId: string, creatorId: str
 // ─── main ────────────────────────────────────────────────────────────────────
 
 async function main() {
+  if (process.env.NODE_ENV === 'production') {
+    console.error('❌  El seed no corre con NODE_ENV=production: borra y crea cuentas.');
+    process.exitCode = 1;
+    return;
+  }
+  if (!process.argv.includes(RESET_FLAG)) {
+    console.error(`El seed reemplaza los datos demo: borra los usuarios ${DEMO_DOMAIN} y los proyectos de los que son dueños.`);
+    console.error(`Para confirmarlo: npm run seed -- ${RESET_FLAG}`);
+    process.exitCode = 1;
+    return;
+  }
+
   console.log('🌱  Iniciando seed...\n');
 
-  // ── 1. Limpiar ────────────────────────────────────────────────────────────
+  // ── 1. Quitar los datos demo anteriores ───────────────────────────────────
+  // Solo los usuarios demo y los proyectos de los que son dueños; sus tareas, comentarios, etiquetas y
+  // membresías se borran en cascada. Ningún otro usuario ni proyecto se toca.
+  const demoUser = { email: { endsWith: DEMO_DOMAIN } };
   await prisma.$transaction([
-    prisma.comment.deleteMany(),
-    prisma.taskLabel.deleteMany(),
-    prisma.taskAssignee.deleteMany(),
-    prisma.label.deleteMany(),
-    prisma.task.deleteMany(),
-    prisma.projectMember.deleteMany(),
-    prisma.project.deleteMany(),
-    prisma.notification.deleteMany(),
-    prisma.refreshToken.deleteMany(),
-    prisma.emailVerification.deleteMany(),
-    prisma.user.deleteMany(),
+    prisma.project.deleteMany({ where: { members: { some: { role: Role.OWNER, user: demoUser } } } }),
+    prisma.user.deleteMany({ where: demoUser }),
   ]);
-  console.log('  ✓ Base de datos limpia');
+  console.log('  ✓ Datos demo anteriores borrados');
 
   // ── 2. Usuarios ───────────────────────────────────────────────────────────
   const pw = await hash(DEMO_PASSWORD);
@@ -399,19 +411,23 @@ async function main() {
                      tasksPayments.length + tasksAnalytics.length + tasksMarketing.length;
 
   console.log(`\n✅  Seed completado — ${totalTasks} tareas en 6 proyectos.\n`);
-  console.log('  Credenciales de acceso:');
-  console.log(`  ┌──────────────────────────────────────────┐`);
-  console.log(`  │  Email    demo@taskflow.dev              │`);
-  console.log(`  │  Password ${DEMO_PASSWORD}               │`);
-  console.log(`  ├──────────────────────────────────────────┤`);
-  console.log(`  │  Email    jordan@taskflow.dev            │`);
-  console.log(`  │  Password ${DEMO_PASSWORD}               │`);
-  console.log(`  ├──────────────────────────────────────────┤`);
-  console.log(`  │  Email    sofia@taskflow.dev             │`);
-  console.log(`  │  Password ${DEMO_PASSWORD}               │`);
-  console.log(`  └──────────────────────────────────────────┘\n`);
+  console.log('  Credenciales de acceso (la misma contraseña para los 15 usuarios demo):');
+  console.log('    demo@taskflow.dev · jordan@taskflow.dev · sofia@taskflow.dev');
+  console.log(`    Contraseña: ${DEMO_PASSWORD}`);
+  if (!process.env.SEED_PASSWORD?.trim()) {
+    console.log('    Es aleatoria y cambia en cada seed; para fijarla, define SEED_PASSWORD en .env.');
+  }
+  console.log('');
 }
 
 main()
-  .catch((e) => { console.error('❌  Error en seed:', e); process.exit(1); })
+  .catch((e) => {
+    // A demo user who created tasks or comments in a project that is not demo cannot be deleted (Restrict).
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2003') {
+      console.error('❌  Un usuario demo tiene tareas o comentarios en un proyecto que no es demo: bórralos antes de recargar los datos demo.');
+    } else {
+      console.error('❌  Error en seed:', e);
+    }
+    process.exitCode = 1;
+  })
   .finally(async () => prisma.$disconnect());

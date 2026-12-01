@@ -18,7 +18,7 @@
       <!-- Título -->
       <div class="form-group">
         <label>Título *</label>
-        <input type="text" formControlName="title" placeholder="¿Qué hay que hacer?" />
+        <input type="text" formControlName="title" placeholder="¿Qué hay que hacer?" maxlength="200" />
         @if (form.get('title')?.invalid && form.get('title')?.touched) {
           <span class="field-error">El título es obligatorio.</span>
         }
@@ -27,7 +27,7 @@
       <!-- Descripción -->
       <div class="form-group">
         <label>Descripción</label>
-        <textarea formControlName="description" rows="3" placeholder="Agrega más detalles..."></textarea>
+        <textarea formControlName="description" rows="3" placeholder="Agrega más detalles..." maxlength="10000"></textarea>
       </div>
 
       <!-- Estado + Prioridad -->

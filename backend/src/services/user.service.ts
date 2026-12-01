@@ -1,7 +1,7 @@
 import { userRepository } from '../repositories/user.repository';
 import { comparePassword, hashPassword } from '../utils/hash.utils';
 import { AppError } from '../middlewares/error.middleware';
-import { removeAvatarFile } from '../config/upload.config';
+import { removeAvatarFile, uploadedAvatarName } from '../config/upload.config';
 
 export const userService = {
   getMe: async (userId: string) => {
@@ -10,11 +10,7 @@ export const userService = {
     return user;
   },
 
-  updateMe: async (
-    userId: string,
-    dto: { name?: string; avatarUrl?: string },
-    avatarPrefix?: string,
-  ) => {
+  updateMe: async (userId: string, dto: { name?: string; avatarUrl?: string }) => {
     if (!dto.name?.trim() && !dto.avatarUrl) {
       throw new AppError('Nada que actualizar', 400);
     }
@@ -27,10 +23,8 @@ export const userService = {
     const updated  = await userRepository.update(userId, data);
 
     // The previous avatar is no longer referenced: delete its file if it was one of our uploads.
-    const old = previous?.avatarUrl;
-    if (old && avatarPrefix && old !== updated.avatarUrl && old.startsWith(avatarPrefix)) {
-      await removeAvatarFile(old.slice(avatarPrefix.length));
-    }
+    const oldFile = uploadedAvatarName(previous?.avatarUrl);
+    if (oldFile && previous?.avatarUrl !== updated.avatarUrl) await removeAvatarFile(oldFile);
 
     return updated;
   },

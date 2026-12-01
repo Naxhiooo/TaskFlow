@@ -3,10 +3,13 @@ import { body } from 'express-validator';
 import passport from '../config/passport.config';
 import { authController } from '../controllers/auth.controller';
 import { NO_CONTROL_CHARS, validateRequest } from '../middlewares/validation.middleware';
-import { authRateLimit, loginIpRateLimit, loginRateLimit, verifyEmailRateLimit } from '../middlewares/rate-limit.middleware';
+import {
+  accountRecoveryRateLimit, authRateLimit, loginIpRateLimit, loginRateLimit, verifyEmailRateLimit,
+} from '../middlewares/rate-limit.middleware';
 import { authenticate } from '../middlewares/auth.middleware';
 import { AppError } from '../middlewares/error.middleware';
 import { env } from '../config/env.config';
+import { sendSuccess } from '../utils/response.utils';
 
 const router = Router();
 
@@ -62,7 +65,36 @@ router.post(
   authController.verifyEmail,
 );
 
+// ── Account recovery ──────────────────────────────────
+// They answer the same whether or not the address has an account, and count apart from registering and signing in.
+const emailRule = () => body('email')
+  .isString().withMessage('Valid email required').bail()
+  .trim().toLowerCase().isEmail().withMessage('Valid email required');
+
+router.post('/resend-verification', accountRecoveryRateLimit, [emailRule()], validateRequest, authController.resendVerification);
+
+router.post('/forgot-password', accountRecoveryRateLimit, [emailRule()], validateRequest, authController.forgotPassword);
+
+router.post(
+  '/reset-password',
+  accountRecoveryRateLimit,
+  [
+    body('token').isString().withMessage('Token is required').bail()
+      .notEmpty().withMessage('Token is required')
+      .isLength({ max: 2000 }).withMessage('Invalid token'),
+    body('password').isString().withMessage('La contraseña debe tener al menos 8 caracteres.').bail()
+      .isLength({ min: 8 }).withMessage('La contraseña debe tener al menos 8 caracteres.'),
+  ],
+  validateRequest,
+  authController.resetPassword,
+);
+
 router.get('/me', authenticate, authController.me);
+
+// The OAuth providers this API has credentials for: the sign-in pages only show their buttons.
+router.get('/providers', (_req: Request, res: Response) => {
+  sendSuccess(res, { google: env.oauth.google.enabled, github: env.oauth.github.enabled }, 'OAuth providers');
+});
 
 // ── OAuth callback handler ────────────────────────────
 // The tokens go in the URL fragment, not the query string: browsers never send the fragment to a
@@ -79,12 +111,22 @@ export const oauthError = (err: Error, _req: Request, res: Response, _next: Next
   res.redirect(`${env.cors.frontendUrl}/auth/callback#error=${reason}`);
 };
 
+// A provider without credentials has no strategy (see passport.config): send the browser back to the app with a
+// message, instead of failing with 500.
+export const requireProvider = (provider: 'google' | 'github') =>
+  (_req: Request, res: Response, next: NextFunction): void => {
+    if (env.oauth[provider].enabled) { next(); return; }
+    res.redirect(`${env.cors.frontendUrl}/auth/callback#error=oauth_unavailable`);
+  };
+
 // ── Google ────────────────────────────────────────────
 router.get('/google',
+  requireProvider('google'),
   passport.authenticate('google', { scope: ['profile', 'email'], session: false })
 );
 
 router.get('/google/callback',
+  requireProvider('google'),
   passport.authenticate('google', { session: false, failureRedirect: `${env.cors.frontendUrl}/auth/login` }),
   oauthCallback,
   oauthError,
@@ -92,10 +134,12 @@ router.get('/google/callback',
 
 // ── GitHub ────────────────────────────────────────────
 router.get('/github',
+  requireProvider('github'),
   passport.authenticate('github', { scope: ['user:email'], session: false })
 );
 
 router.get('/github/callback',
+  requireProvider('github'),
   passport.authenticate('github', { session: false, failureRedirect: `${env.cors.frontendUrl}/auth/login` }),
   oauthCallback,
   oauthError,

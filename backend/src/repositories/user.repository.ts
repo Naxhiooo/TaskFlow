@@ -70,6 +70,14 @@ export const userRepository = {
   deleteRefreshToken: async (token: unknown) =>
     typeof token === 'string' && token ? prisma.refreshToken.deleteMany({ where: { token } }) : { count: 0 },
 
+  /**
+   * Saves a password chosen with a reset link, only if the account still has the password the link was issued
+   * for: a second use of the link, or a change made in between, leaves count at 0. Using the link proves access to
+   * the inbox, so the address counts as verified.
+   */
+  resetPassword: (id: string, currentHash: string | null, passwordHash: string) =>
+    prisma.user.updateMany({ where: { id, passwordHash: currentHash }, data: { passwordHash, emailVerified: true } }),
+
   deleteAllRefreshTokens: (userId: string) =>
     prisma.refreshToken.deleteMany({ where: { userId } }),
 

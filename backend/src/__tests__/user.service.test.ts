@@ -3,13 +3,17 @@ import { userRepository } from '../repositories/user.repository';
 import { comparePassword, hashPassword } from '../utils/hash.utils';
 import { removeAvatarFile } from '../config/upload.config';
 import { AppError } from '../middlewares/error.middleware';
+import { env } from '../config/env.config';
 
 // ── Mocks ──────────────────────────────────────────────────────────────
 jest.mock('../repositories/user.repository');
 jest.mock('../utils/hash.utils');
-jest.mock('../config/upload.config', () => ({ removeAvatarFile: jest.fn() }));
+jest.mock('../config/upload.config', () => ({
+  ...jest.requireActual('../config/upload.config'),
+  removeAvatarFile: jest.fn(),
+}));
 
-const PREFIX = 'http://localhost:3000/uploads/avatars/';
+const PREFIX = '/uploads/avatars/';
 const OLD    = `${'a'.repeat(32)}.png`;
 const NEW    = `${'b'.repeat(32)}.jpg`;
 
@@ -83,21 +87,32 @@ describe('userService.updateMe', () => {
   });
 
   it('deletes the previous avatar file when a new one is uploaded', async () => {
-    await userService.updateMe('user-1', { avatarUrl: PREFIX + NEW }, PREFIX);
+    await userService.updateMe('user-1', { avatarUrl: PREFIX + NEW });
 
     expect(removeAvatarFile).toHaveBeenCalledWith(OLD);
   });
 
-  it('leaves avatars that are not our uploads alone', async () => {
-    (userRepository.findPublicById as jest.Mock).mockResolvedValue({ ...publicUser, avatarUrl: 'https://avatars.githubusercontent.com/u/1' });
+  it('also finds the file of an avatar stored with the absolute URL used before', async () => {
+    (userRepository.findPublicById as jest.Mock).mockResolvedValue({ ...publicUser, avatarUrl: `${env.app.url}/uploads/avatars/${OLD}` });
 
-    await userService.updateMe('user-1', { avatarUrl: PREFIX + NEW }, PREFIX);
+    await userService.updateMe('user-1', { avatarUrl: PREFIX + NEW });
 
-    expect(removeAvatarFile).not.toHaveBeenCalled();
+    expect(removeAvatarFile).toHaveBeenCalledWith(OLD);
   });
 
+  it.each([['https://avatars.githubusercontent.com/u/1'], [`https://otro.sitio/uploads/avatars/${OLD}`]])(
+    'leaves avatars that are not our uploads alone: %s',
+    async (avatarUrl) => {
+      (userRepository.findPublicById as jest.Mock).mockResolvedValue({ ...publicUser, avatarUrl });
+
+      await userService.updateMe('user-1', { avatarUrl: PREFIX + NEW });
+
+      expect(removeAvatarFile).not.toHaveBeenCalled();
+    },
+  );
+
   it('only renames when no avatar is sent', async () => {
-    await userService.updateMe('user-1', { name: '  Alex  ' }, PREFIX);
+    await userService.updateMe('user-1', { name: '  Alex  ' });
 
     expect(userRepository.update).toHaveBeenCalledWith('user-1', { name: 'Alex' });
     expect(removeAvatarFile).not.toHaveBeenCalled();

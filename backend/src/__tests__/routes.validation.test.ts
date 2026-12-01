@@ -13,6 +13,7 @@ import { authController } from '../controllers/auth.controller';
 import { userController } from '../controllers/user.controller';
 import { projectController } from '../controllers/project.controller';
 import authRoutes, { oauthCallback, oauthError } from '../routes/auth.routes';
+import { env } from '../config/env.config';
 import userRoutes from '../routes/user.routes';
 import projectRoutes from '../routes/project.routes';
 import { avatarUpload, serveUploads } from '../config/upload.config';
@@ -38,7 +39,12 @@ jest.mock('../middlewares/auth.middleware', () => ({
 
 jest.mock('../controllers/auth.controller', () => {
   const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
-  return { authController: { register: ok(), login: ok(), refresh: ok(), logout: ok(), verifyEmail: ok(), me: ok() } };
+  return {
+    authController: {
+      register: ok(), login: ok(), refresh: ok(), logout: ok(), verifyEmail: ok(), me: ok(),
+      resendVerification: ok(), forgotPassword: ok(), resetPassword: ok(),
+    },
+  };
 });
 jest.mock('../controllers/user.controller', () => {
   const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
@@ -112,6 +118,27 @@ const multipart = (fields: Record<string, string>) => {
 };
 
 // ── Tests ──────────────────────────────────────────────────────────────
+describe('account recovery routes', () => {
+  it.each([
+    ['/auth/forgot-password',     { email: 'no-es-un-correo' }],
+    ['/auth/forgot-password',     { email: ['ana@test.dev'] }],
+    ['/auth/resend-verification', {}],
+    ['/auth/reset-password',      { token: 'abc', password: 'corta' }],
+    ['/auth/reset-password',      { token: { $ne: '' }, password: 'unaClaveLarga' }],
+  ])('POST %s refuses %j with 422', async (route, body) => {
+    expect((await json('POST', route, body)).status).toBe(422);
+  });
+
+  it.each([
+    ['/auth/forgot-password',     { email: 'Ana@Test.dev' },                       'forgotPassword'],
+    ['/auth/resend-verification', { email: 'ana@test.dev' },                       'resendVerification'],
+    ['/auth/reset-password',      { token: 'abc', password: 'unaClaveLarga' },     'resetPassword'],
+  ] as const)('POST %s lets a valid body through', async (route, body, handler) => {
+    expect((await json('POST', route, body)).status).toBe(200);
+    expect(authController[handler]).toHaveBeenCalled();
+  });
+});
+
 describe('auth routes', () => {
   it('verify-email needs the password as well as the token', async () => {
     const res = await json('POST', '/auth/verify-email', { token: 'abc' });
@@ -148,6 +175,43 @@ describe('OAuth redirects', () => {
 
     expect(url).toMatch(/\/auth\/callback#error=unverified_email$/);
     expect(other).toMatch(/\/auth\/callback#error=oauth_failed$/);
+  });
+});
+
+describe('OAuth providers', () => {
+  // Whether each provider has credentials comes from the environment; the tests set it.
+  const google = env.oauth.google as { enabled: boolean };
+  const github = env.oauth.github as { enabled: boolean };
+  const saved = { google: google.enabled, github: github.enabled };
+  afterEach(() => { google.enabled = saved.google; github.enabled = saved.github; });
+
+  it('GET /auth/providers says which sign-ins are configured', async () => {
+    google.enabled = true;
+    github.enabled = false;
+
+    const res = await fetch(`${base}/auth/providers`);
+
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { data: unknown }).data).toEqual({ google: true, github: false });
+  });
+
+  it.each([['/auth/github'], ['/auth/github/callback']])('%s sends the browser back to the app when GitHub is not configured', async (route) => {
+    github.enabled = false;
+
+    const res = await fetch(base + route, { redirect: 'manual' });
+
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toMatch(/\/auth\/callback#error=oauth_unavailable$/);
+  });
+
+  it('lets a configured provider through to passport', async () => {
+    google.enabled = true;
+
+    // passport is mocked to call next(), and nothing else answers that route.
+    const res = await fetch(`${base}/auth/google`, { redirect: 'manual' });
+
+    expect(res.status).toBe(404);
+    expect(res.headers.get('location')).toBeNull();
   });
 });
 

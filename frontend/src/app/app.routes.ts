@@ -46,6 +46,17 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/auth/pages/verify-email/verify-email.component').then((m) => m.VerifyEmailComponent),
       },
+      {
+        path: 'forgot-password',
+        loadComponent: () =>
+          import('./features/auth/pages/forgot-password/forgot-password.component').then((m) => m.ForgotPasswordComponent),
+      },
+      {
+        // Open with or without a session: the link from the email works in any browser.
+        path: 'reset-password',
+        loadComponent: () =>
+          import('./features/auth/pages/reset-password/reset-password.component').then((m) => m.ResetPasswordComponent),
+      },
     ],
   },
   {

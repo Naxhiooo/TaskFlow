@@ -199,44 +199,65 @@ taskflow/
 - **Node.js 20+**
 - **Docker + Docker Compose** (for the databases)
 
-### 1 — Start the databases
-
-```bash
-docker-compose up -d
-```
-
-Starts PostgreSQL, MongoDB, and Redis with credentials from `.env.example`.
-
-### 2 — Backend
+### 1 — Configure
 
 ```bash
 cd backend
-cp .env.example .env        # Edit: add JWT secrets, SMTP, OAuth keys
-npm install
-npx prisma migrate dev      # Apply schema to PostgreSQL
-npm run seed                # Load demo data (optional but recommended)
-npm run dev                 # → http://localhost:3000
+cp .env.example .env
 ```
 
-### 3 — Frontend
+Edit `backend/.env`: generate the two JWT secrets, choose the database passwords (the same one in `POSTGRES_PASSWORD` and `DATABASE_URL`, and in `MONGO_PASSWORD` and `MONGO_URI`), and add the SMTP account. The Google and GitHub keys are optional: the sign-in pages only show the providers that have them. The API checks this file when it starts, and lists anything missing or still set to an example value.
+
+### 2 — Start the databases
+
+From the repository root:
+
+```bash
+docker compose --env-file backend/.env up -d
+```
+
+Starts PostgreSQL, MongoDB, and Redis with the credentials from `backend/.env`. They listen on 127.0.0.1 only, so other machines on the network cannot reach them.
+
+### 3 — Backend
+
+```bash
+cd backend
+npm install
+npx prisma migrate dev           # Apply schema to PostgreSQL
+npm run seed -- --reset-demo     # Load demo data (optional)
+npm run dev                      # → http://localhost:3000
+```
+
+A database created with `prisma db push` before the migrations recorded the `task_assignees` table already has it. Mark that migration as applied once, then apply the rest:
+
+```bash
+npx prisma migrate resolve --applied 20261130201000_add_task_assignees
+npx prisma migrate deploy
+```
+
+### 4 — Frontend
 
 ```bash
 cd frontend
 npm install
-npm start                   # → http://localhost:4200
+npm start                        # → http://localhost:4200
 ```
+
+The dev server forwards `/api`, `/socket.io` and `/uploads` to the API on port 3000 (`proxy.conf.json`), so the app uses the same relative addresses as in production.
 
 ---
 
 ## Demo Credentials
 
-After running `npm run seed` from the `backend/` directory:
+`npm run seed -- --reset-demo` (from `backend/`) replaces the demo data: it deletes the `@taskflow.dev` users and the projects they own, and leaves every other account and project alone. It refuses to run with `NODE_ENV=production`.
 
-| Role | Email | Password |
-|------|-------|----------|
-| Owner | `demo@taskflow.dev` | `Demo1234!` |
-| Member | `jordan@taskflow.dev` | `Demo1234!` |
-| QA | `sofia@taskflow.dev` | `Demo1234!` |
+All the demo users share one password, which the seed prints when it finishes: a random one on each run, or `SEED_PASSWORD` from `backend/.env`.
+
+| Role | Email |
+|------|-------|
+| Owner | `demo@taskflow.dev` |
+| Member | `jordan@taskflow.dev` |
+| QA | `sofia@taskflow.dev` |
 
 The seed creates **6 projects**, **73 tasks**, **15 team members**, and **16 comments** with realistic data.
 
@@ -276,13 +297,41 @@ npm test              # run all tests
 npm run test:coverage # with coverage report
 ```
 
-| Suite | Tests | Coverage focus |
-|---|---|---|
-| `auth.service.test.ts` | 8 | register duplicate check, login validations, token generation |
-| `task.service.test.ts` | 12 | CRUD, change detection (status/priority/multi-field), notification logic |
-| `comment.service.test.ts` | 7 | comment CRUD, author checks, @mention deduplication |
+The backend suites cover the services, the repositories' queries, the access rules and validation of the routes, the error answers, the rate limits and the configuration checks. Prisma, MongoDB and email are mocked, so the tests need no database.
 
-All external dependencies (Prisma, MongoDB, Redis, email) are mocked — tests run in milliseconds with no infrastructure required.
+The integration suites run the real API against a PostgreSQL database of their own and check who can reach what: anyone outside a project, a resource of another project, and each role. They need an empty database with the migrations applied, named in `TEST_DATABASE_URL` (never the one you work with):
+
+```bash
+cd backend
+DATABASE_URL=<test database> npx prisma migrate deploy
+TEST_DATABASE_URL=<test database> npm run test:integration
+```
+
+The frontend tests (Vitest) cover the interceptors, the guards, the token renewal, the task service, the due dates and moving cards on the board:
+
+```bash
+cd frontend
+npx ng test --watch=false
+```
+
+Each pull request, and each push to `main`, runs the CI in `.github/workflows/ci.yml`: type checks, tests, the migrations applied to an empty PostgreSQL and compared with `schema.prisma`, both builds, and an audit of the production dependencies. Dependabot proposes dependency updates every week.
+
+---
+
+## Deployment
+
+TaskFlow runs on one domain: nginx serves the SPA and forwards `/api`, `/socket.io` and `/uploads` to the API, so the SPA needs no configuration and no CORS is involved. `docker-compose.prod.yml` is an example of the whole stack:
+
+```bash
+cp .env.production.example .env.production       # fill it in; never commit it
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+```
+
+- Only the web server publishes a port (`WEB_PORT`). Put a TLS terminator in front of it (Caddy, Traefik, a load balancer…) and raise `TRUST_PROXY` by one for it.
+- The API applies the pending migrations when it starts (`prisma migrate deploy`, which never resets data), and it refuses to start while the configuration is incomplete or keeps example values.
+- The databases are reachable only inside the stack. The API connects with users that own the TaskFlow databases but are not administrators; the scripts in `deploy/` create them the first time.
+- In Google and GitHub, register `<APP_URL>/api/v1/auth/google/callback` and `<APP_URL>/api/v1/auth/github/callback`.
+- Avatars live in the `uploads` volume: back it up along with the databases.
 
 ---
 

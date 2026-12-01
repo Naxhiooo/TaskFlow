@@ -8,6 +8,12 @@ import { Role } from '@prisma/client';
 
 const router = Router();
 
+// The token of an invitation link: text, never an object, and short.
+const invitationToken = () => body('token')
+  .isString().withMessage('Token is required').bail()
+  .trim().notEmpty().withMessage('Token is required')
+  .isLength({ max: 200 }).withMessage('Invalid token');
+
 // Only `name` and `description` can be set from the request. Any other field is refused, so relation
 // fields (members, tasks, labels, invitations…) and columns such as id or slug never get near Prisma,
 // which would apply them as nested writes. The controller and the repository also copy both fields
@@ -61,14 +67,14 @@ router.post(
 
 router.post(
   '/invitations/accept',
-  [body('token').notEmpty()],
+  [invitationToken()],
   validateRequest,
   projectController.acceptInvitation
 );
 
 router.post(
   '/invitations/decline',
-  [body('token').notEmpty()],
+  [invitationToken()],
   validateRequest,
   projectController.declineInvitation
 );

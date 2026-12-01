@@ -1,0 +1,11 @@
+node_modules
+dist
+coverage
+logs
+uploads
+.env
+.env.*
+src/__tests__
+src/__integration__
+Dockerfile
+.dockerignore

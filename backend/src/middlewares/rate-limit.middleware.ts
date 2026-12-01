@@ -52,6 +52,16 @@ export const authRateLimit = rateLimit({
   message: { success: false, message: 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.' },
 });
 
+// Resending the verification link, asking for a password reset link and using it: a counter of their own per IP,
+// so these forms do not use up the attempts to register and sign in, nor the other way round.
+export const accountRecoveryRateLimit = rateLimit({
+  windowMs,
+  limit: authMax,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.' },
+});
+
 // Failed sign-ins per IP across every address, with room for the typos of people sharing one: bounds
 // trying many accounts from one address (credential stuffing). Signing in successfully does not count.
 export const loginIpRateLimit = rateLimit({

@@ -4,7 +4,11 @@ import { userRepository } from '../repositories/user.repository';
 import { verificationRepository } from '../repositories/verification.repository';
 import { emailService } from './email.service';
 import { hashPassword, comparePassword } from '../utils/hash.utils';
-import { signAccessToken, signRefreshToken, verifyRefreshToken, sessionIdOf } from '../utils/jwt.utils';
+import {
+  signAccessToken, signRefreshToken, verifyRefreshToken, sessionIdOf,
+  signPasswordResetToken, readPasswordResetToken, passwordResetMatches,
+} from '../utils/jwt.utils';
+import { logger } from '../utils/logger.utils';
 import { getIo } from '../config/io.config';
 import { AppError } from '../middlewares/error.middleware';
 import { ICreateUserDto, IUserPublic } from '../interfaces/user.interface';
@@ -15,6 +19,14 @@ const ACCESS_EXPIRES_DAYS = 7;
 // Registering again over a pending account sends a new email: at most one per address in this window,
 // so the address cannot be flooded with TaskFlow emails.
 const REREGISTER_COOLDOWN_MS = 2 * 60 * 1000;
+
+// When the last password reset email went to each account, so that one address cannot be flooded with those
+// either. In memory: a restart or another instance forgets it, and the limit per IP still applies.
+const lastResetEmail = new Map<string, number>();
+
+// The recovery forms answer the same whether or not the address has an account, so they do not reveal which do.
+const RESEND_MESSAGE = 'Si hay una cuenta pendiente de verificar con ese correo, te enviamos un enlace nuevo. Revisa tu bandeja de entrada.';
+const FORGOT_MESSAGE = 'Si hay una cuenta con ese correo, te enviamos un enlace para elegir una contraseña nueva. Revisa tu bandeja de entrada.';
 
 export const OAUTH_UNVERIFIED_EMAIL = 'Tu cuenta de Google o GitHub no tiene un correo verificado.';
 
@@ -142,6 +154,62 @@ export const authService = {
     await userRepository.saveRefreshToken(user.id, tokens.refreshToken, getRefreshExpiry());
 
     return { user, tokens };
+  },
+
+  /**
+   * Sends a new verification link to an account that was registered and never verified, at most one per address
+   * every couple of minutes (like registering again). The links sent before stop working.
+   */
+  resendVerification: async (email: string): Promise<{ message: string }> => {
+    const user = await userRepository.findByEmailAnyCase(email);
+    if (!user || user.emailVerified || !user.passwordHash) return { message: RESEND_MESSAGE };
+
+    const latest = await verificationRepository.findLatestByUserId(user.id);
+    if (latest && Date.now() - latest.createdAt.getTime() < REREGISTER_COOLDOWN_MS) return { message: RESEND_MESSAGE };
+
+    await verificationRepository.deleteByUserId(user.id);
+    const verification = await verificationRepository.create(user.id);
+    // A failure is logged, not answered: the answer would reveal that the address has an account.
+    await emailService.sendVerificationEmail(user.email, user.name, verification.token)
+      .catch((err: Error) => logger.error('Could not send the verification email again', { error: err.message }));
+    return { message: RESEND_MESSAGE };
+  },
+
+  /** Emails a link to choose a new password: at most one per account every couple of minutes. */
+  forgotPassword: async (email: string): Promise<{ message: string }> => {
+    const user = await userRepository.findByEmailAnyCase(email);
+    if (!user) return { message: FORGOT_MESSAGE };
+
+    const now = Date.now();
+    for (const [id, sentAt] of lastResetEmail) if (now - sentAt >= REREGISTER_COOLDOWN_MS) lastResetEmail.delete(id);
+    if (lastResetEmail.has(user.id)) return { message: FORGOT_MESSAGE };
+    lastResetEmail.set(user.id, now);
+
+    const token = signPasswordResetToken(user.id, user.passwordHash);
+    await emailService.sendPasswordResetEmail(user.email, user.name, token)
+      .catch((err: Error) => logger.error('Could not send the password reset email', { error: err.message }));
+    return { message: FORGOT_MESSAGE };
+  },
+
+  /**
+   * Saves the password chosen with a reset link. Like any password change, it ends every session of the account;
+   * the pending verification links go too, since the link already proved access to the inbox.
+   */
+  resetPassword: async (token: string, password: string): Promise<{ message: string }> => {
+    const invalid = () => new AppError('El enlace para cambiar la contraseña no es válido o ya venció. Pide uno nuevo.', 400);
+
+    const link = readPasswordResetToken(token);
+    if (!link) throw invalid();
+    const user = await userRepository.findById(link.userId);
+    if (!user || !passwordResetMatches(link.fingerprint, user.passwordHash)) throw invalid();
+
+    const passwordHash = await hashPassword(password);
+    const { count } = await userRepository.resetPassword(user.id, user.passwordHash, passwordHash);
+    if (!count) throw invalid();
+
+    await userRepository.deleteAllRefreshTokens(user.id);
+    await verificationRepository.deleteByUserId(user.id);
+    return { message: 'Listo: ya puedes iniciar sesión con tu contraseña nueva.' };
   },
 
   getMe: async (userId: string) => {

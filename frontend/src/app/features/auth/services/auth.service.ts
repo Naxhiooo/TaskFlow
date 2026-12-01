@@ -34,6 +34,19 @@ export class AuthService {
     );
   }
 
+  // The recovery forms: the API answers the same whether or not the address has an account.
+  resendVerification(email: string) {
+    return this.http.post<IApiResponse<null>>(`${this.url}/resend-verification`, { email }, { context: inlineErrors() });
+  }
+
+  forgotPassword(email: string) {
+    return this.http.post<IApiResponse<null>>(`${this.url}/forgot-password`, { email }, { context: inlineErrors() });
+  }
+
+  resetPassword(token: string, password: string) {
+    return this.http.post<IApiResponse<null>>(`${this.url}/reset-password`, { token, password }, { context: inlineErrors() });
+  }
+
   login(dto: ILoginRequest) {
     return this.http.post<IApiResponse<IAuthResponse>>(`${this.url}/login`, dto, { context: inlineErrors() }).pipe(
       tap((res) => this.handleAuthResponse(res.data!))

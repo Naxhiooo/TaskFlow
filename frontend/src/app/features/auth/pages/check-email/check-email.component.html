@@ -16,6 +16,48 @@
     Si no lo ves, revisa tu carpeta de spam.
   </p>
 
+  <div class="check-email-resend">
+    @if (notice()) {
+      <div class="alert alert-info">
+        <span class="alert-icon">ℹ</span>
+        {{ notice() }}
+      </div>
+    }
+    @if (error()) {
+      <div class="alert alert-error">
+        <span class="alert-icon">⚠</span>
+        {{ error() }}
+      </div>
+    }
+
+    @if (!email()) {
+      <div class="form-group">
+        <label for="resend-email">Correo electrónico</label>
+        <input
+          id="resend-email"
+          type="email"
+          autocomplete="email"
+          placeholder="tu@email.com"
+          [formControl]="emailControl"
+          [class.input-error]="emailControl.invalid && emailControl.touched" />
+        @if (emailControl.invalid && emailControl.touched) {
+          <span class="field-error">Ingresa un correo válido.</span>
+        }
+      </div>
+    }
+
+    <button type="button" class="btn btn-ghost btn-full" [class.btn-loading]="sending()" [disabled]="sending() || waiting()" (click)="resend()">
+      @if (sending()) {
+        <span class="spinner"></span>
+        Enviando...
+      } @else if (waiting()) {
+        Podrás pedir otro en 2 minutos
+      } @else {
+        Reenviar correo
+      }
+    </button>
+  </div>
+
   <p class="auth-footer">
     ¿Ya verificaste? <a routerLink="/auth/login">Iniciar sesión</a>
   </p>

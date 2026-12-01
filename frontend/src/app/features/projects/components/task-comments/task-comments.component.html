@@ -29,6 +29,7 @@
                 <textarea
                   class="comment-edit-textarea"
                   rows="2"
+                  maxlength="5000"
                   [value]="editContent()"
                   (input)="editContent.set($any($event.target).value)"
                   (keydown.escape)="cancelEdit()"
@@ -61,6 +62,7 @@
         <textarea
           #contentRef
           formControlName="content"
+          maxlength="5000"
           placeholder="Escribe un comentario... (@nombre para mencionar)"
           rows="2"
           (input)="handleInput($event)"
