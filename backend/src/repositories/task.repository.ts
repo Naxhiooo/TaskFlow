@@ -5,6 +5,9 @@ import { dueDateFromDay } from '../utils/date.utils';
 
 const userSelect = { id: true, name: true, email: true, avatarUrl: true, createdAt: true };
 
+/** Room for anyone's real list of open tasks, not for an unbounded one. */
+const MY_TASKS_LIMIT = 500;
+
 const taskInclude = {
   assignees: { include: { user: { select: userSelect } } },
   creator:   { select: userSelect },
@@ -17,6 +20,25 @@ const taskInclude = {
 export const taskRepository = {
   findById: (id: string, projectId: string) =>
     prisma.task.findFirst({ where: { id, projectId }, include: taskInclude }),
+
+  /**
+   * The tasks assigned to the user that are not done, in the projects they are a member of: the soonest due
+   * first and those without a date last, the most urgent first within a day.
+   */
+  findOpenAssignedTo: (userId: string) =>
+    prisma.task.findMany({
+      where: {
+        status: { not: TaskStatus.DONE },
+        assignees: { some: { userId } },
+        project: { members: { some: { userId } } },
+      },
+      select: {
+        id: true, title: true, status: true, priority: true, dueDate: true, projectId: true, updatedAt: true,
+        project: { select: { id: true, name: true } },
+      },
+      orderBy: [{ dueDate: { sort: 'asc', nulls: 'last' } }, { priority: 'desc' }, { createdAt: 'asc' }],
+      take: MY_TASKS_LIMIT,
+    }),
 
   findManyByIds: (ids: string[], projectId: string) =>
     prisma.task.findMany({ where: { id: { in: ids }, projectId }, include: taskInclude }),

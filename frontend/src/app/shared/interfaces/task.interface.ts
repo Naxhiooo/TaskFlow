@@ -56,11 +56,20 @@ export interface IUpdateTaskRequest {
   expectedUpdatedAt?: string;
 }
 
+/** By due day, on the user's calendar: past it and not done, due from today through 7 days, or without a date. */
+export type DueFilter = 'overdue' | 'soon' | 'none';
+
 export interface ITaskFilters {
   status?: TaskStatus;
   priority?: TaskPriority;
   assigneeId?: string;
   search?: string;
+  due?: DueFilter;
+}
+
+/** A task of "Mis tareas", which spans projects: it comes with its project's name. */
+export interface IMyTask extends Pick<ITask, 'id' | 'title' | 'status' | 'priority' | 'dueDate' | 'projectId' | 'updatedAt'> {
+  project: { id: string; name: string };
 }
 
 export const TASK_STATUS_ORDER: TaskStatus[] = [

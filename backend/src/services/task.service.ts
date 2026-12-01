@@ -54,6 +54,10 @@ export const taskService = {
   getByProject: (projectId: string, filters?: ITaskFilters) =>
     taskRepository.findByProject(projectId, filters),
 
+  /** "My tasks": what is still open and assigned to the user, across their projects. */
+  getAssignedTo: (userId: string) =>
+    taskRepository.findOpenAssignedTo(userId),
+
   getById: async (id: string, projectId: string) => {
     const task = await taskRepository.findById(id, projectId);
     if (!task) throw new AppError('Task not found', 404);

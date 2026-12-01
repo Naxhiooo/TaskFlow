@@ -23,6 +23,13 @@
       }
     </select>
 
+    <select formControlName="due" class="filter-select" aria-label="Vencimiento">
+      <option value="">Cualquier vencimiento</option>
+      @for (d of dueOptions; track d.value) {
+        <option [value]="d.value">{{ d.label }}</option>
+      }
+    </select>
+
     @if (hasActiveFilters) {
       <button type="button" class="btn-clear-filters" (click)="clear()">
         ✕ Limpiar

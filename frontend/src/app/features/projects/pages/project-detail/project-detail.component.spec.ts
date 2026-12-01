@@ -128,6 +128,20 @@ describe('ProjectDetailComponent', () => {
     expect(taskService.addFromSocket).toHaveBeenCalledWith(task('t1', 'p1'));
   });
 
+  it('opens the list with the filters of a figure from the stats, and drops them for another project', () => {
+    board([]);
+    const fixture = create({ id: 'p1' });
+    const page = fixture.componentInstance;
+
+    page.showTasks({ due: 'overdue' });
+    expect(page.activeTab).toBe('list');
+    expect(page.filters()).toEqual({ due: 'overdue' });
+
+    fixture.componentRef.setInput('id', 'p2');
+    fixture.detectChanges();
+    expect(page.filters()).toEqual({});
+  });
+
   it('reads the board again after reconnecting, but not on the first connection', () => {
     board([]);
     create({ id: 'p1' });

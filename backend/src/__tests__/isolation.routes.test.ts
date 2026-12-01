@@ -42,7 +42,7 @@ jest.mock('../routes/stats.routes',        () => ({ __esModule: true, default: j
 // Each controller handler answers 200 with the body it received.
 jest.mock('../controllers/task.controller', () => {
   const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
-  return { taskController: { getAll: ok(), getById: ok(), create: ok(), update: ok(), delete: ok() } };
+  return { taskController: { getAll: ok(), getMine: ok(), getById: ok(), create: ok(), update: ok(), delete: ok() } };
 });
 jest.mock('../controllers/comment.controller', () => {
   const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));

@@ -1,0 +1,54 @@
+<section class="section my-tasks">
+  <h2 class="section-title">Mis tareas</h2>
+
+  @if (loadError()) {
+    <app-load-error message="No se pudieron cargar tus tareas." (retry)="load()" />
+  } @else if (tasks() === null) {
+    <div class="my-tasks-grid">
+      @for (i of [1, 2, 3, 4]; track i) {
+        <div class="skeleton-card" style="min-height:120px">
+          <div class="skeleton skeleton-line" style="width:90px"></div>
+          <div class="skeleton skeleton-full"></div>
+        </div>
+      }
+    </div>
+  } @else if (!tasks()!.length) {
+    <p class="my-tasks-empty">No tienes tareas pendientes asignadas. 🎉</p>
+  } @else {
+    <div class="my-tasks-grid">
+      @for (section of sections(); track section.key) {
+        <div class="my-tasks-group" [class.my-tasks-group--overdue]="section.overdue && section.tasks.length">
+          <h3 class="my-tasks-group-title">
+            @if (section.overdue && section.tasks.length) { <span aria-hidden="true">⚠ </span> }{{ section.title }}
+            <span class="my-tasks-count">{{ section.tasks.length }}</span>
+          </h3>
+          @if (section.tasks.length) {
+            <ul class="my-tasks-list">
+              @for (task of section.tasks; track task.id) {
+                <li>
+                  <a class="my-task" [routerLink]="['/projects', task.projectId]" [queryParams]="{ task: task.id }">
+                    <span class="my-task-title">{{ task.title }}</span>
+                    <span class="my-task-meta">
+                      <span class="my-task-project">{{ task.project.name }}</span>
+                      @if (task.dueDate && section.key !== 'today') {
+                        <span [class.due-date--overdue]="section.overdue">{{ task.dueDate | dateFormat:'dateOnly' }}</span>
+                      }
+                      <span class="priority-badge" [style.background-color]="task.priority | priorityLabel:'color'">{{ task.priority | priorityLabel }}</span>
+                    </span>
+                  </a>
+                </li>
+              }
+            </ul>
+          } @else {
+            <p class="my-tasks-none">Nada por aquí.</p>
+          }
+        </div>
+      }
+    </div>
+    @if (groups().later > 0) {
+      <p class="my-tasks-later">
+        Además tienes {{ groups().later }} {{ groups().later === 1 ? 'tarea que vence' : 'tareas que vencen' }} más adelante.
+      </p>
+    }
+  }
+</section>

@@ -7,12 +7,13 @@ import { SocketService } from '../../../../core/services/socket.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { AuthService } from '../../../auth/services/auth.service';
 import { KanbanBoardComponent } from '../../components/kanban-board/kanban-board.component';
+import { TaskListComponent } from '../../components/task-list/task-list.component';
 import { TaskModalComponent } from '../../components/task-modal/task-modal.component';
 import { MemberListComponent } from '../../components/member-list/member-list.component';
 import { ActivityFeedComponent } from '../../components/activity-feed/activity-feed.component';
 import { ProjectStatsComponent } from '../../components/project-stats/project-stats.component';
 import { LoadErrorComponent } from '../../../../shared/components/load-error/load-error.component';
-import { ITask, TaskStatus } from '../../../../shared/interfaces/task.interface';
+import { ITask, ITaskFilters, TaskStatus } from '../../../../shared/interfaces/task.interface';
 import { IProjectMember } from '../../../../shared/interfaces/project.interface';
 
 type ProjectRole = 'OWNER' | 'ADMIN' | 'MEMBER';
@@ -20,7 +21,7 @@ type ProjectRole = 'OWNER' | 'ADMIN' | 'MEMBER';
 @Component({
   selector: 'app-project-detail',
   standalone: true,
-  imports: [RouterLink, KanbanBoardComponent, TaskModalComponent, MemberListComponent, ActivityFeedComponent, ProjectStatsComponent, LoadErrorComponent],
+  imports: [RouterLink, KanbanBoardComponent, TaskListComponent, TaskModalComponent, MemberListComponent, ActivityFeedComponent, ProjectStatsComponent, LoadErrorComponent],
   templateUrl: './project-detail.component.html',
 })
 export class ProjectDetailComponent implements OnInit, OnChanges, OnDestroy {
@@ -28,7 +29,10 @@ export class ProjectDetailComponent implements OnInit, OnChanges, OnDestroy {
   /** ?task=<id> in the address: the task to open, from a notification or a shared link. */
   @Input() task?: string;
 
-  activeTab: 'board' | 'members' | 'activity' | 'stats' = 'board';
+  activeTab: 'board' | 'list' | 'members' | 'activity' | 'stats' = 'board';
+
+  /** The filters of the board and the list, which share them; the stats can set them too. */
+  readonly filters = signal<ITaskFilters>({});
 
   // The task modal belongs to the page, for every view of the project. Each task opened gets a new modal
   // (modalKey), since the modal reads its task once.
@@ -97,6 +101,7 @@ export class ProjectDetailComponent implements OnInit, OnChanges, OnDestroy {
   load(): void {
     const projectId = this.id;
     this.tasksLoadedFor = null;
+    this.filters.set({});
     this.projectService.selected.set(null);
     this.taskService.tasks.set([]);
     this.projectService.loadById(projectId).subscribe();
@@ -123,6 +128,12 @@ export class ProjectDetailComponent implements OnInit, OnChanges, OnDestroy {
   closeModal(): void {
     this.hideModal();
     this.setTaskParam(null);
+  }
+
+  /** From the stats: the list of the tasks behind a figure (the overdue ones, for example). */
+  showTasks(filters: ITaskFilters): void {
+    this.filters.set(filters);
+    this.activeTab = 'list';
   }
 
   ngOnDestroy(): void {

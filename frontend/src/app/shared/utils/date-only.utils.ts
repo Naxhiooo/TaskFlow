@@ -16,6 +16,13 @@ export const toDateOnly = (value: string | Date | null | undefined): string | nu
 export const localToday = (now = new Date()): string =>
   `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 
+/** The calendar day `days` after (before, if negative) another one, as YYYY-MM-DD. */
+export const addDays = (day: string, days: number): string => {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
+
 /** A task is overdue once the user's today is after its due day; the due day itself is not overdue. */
 export const isPastDue = (value: string | Date | null | undefined): boolean => {
   const day = toDateOnly(value);

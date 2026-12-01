@@ -16,6 +16,7 @@ jest.mock('../repositories/activity.repository', () => ({
     findByProject:         jest.fn().mockResolvedValue([]),
     countByProject:        jest.fn().mockResolvedValue(0),
     completedTaskIdsSince: jest.fn().mockResolvedValue([]),
+    taskFlowSince:         jest.fn().mockResolvedValue([]),
   },
 }));
 jest.mock('../services/email.service', () => ({
@@ -220,6 +221,33 @@ runs('project access, end to end', () => {
       expect(await call('admin', 'PUT', '/projects/:projectA', { name: 'B', slug: 'robado' })).toBe(422);
       expect(await call('admin', 'PUT', '/projects/:projectA', { members: { create: [{ userId: users.outsider.id, role: 'OWNER' }] } })).toBe(422);
       expect(await prisma.projectMember.count({ where: { projectId: ids.projectA, userId: users.outsider.id } })).toBe(0);
+    });
+  });
+
+  describe('"my tasks"', () => {
+    it('lists the open tasks assigned to the user, soonest due first, only in projects they are a member of', async () => {
+      const assigned = (title: string, fields: Record<string, unknown> = {}) => prisma.task.create({
+        data: { title: `${TAG} ${title}`, projectId: ids.projectA, creatorId: users.owner.id, assignees: { create: { userId: users.member.id } }, ...fields },
+      });
+      const withDate = await assigned('con fecha', { dueDate: new Date('2026-12-10T00:00:00Z') });
+      await assigned('terminada', { status: 'DONE' });
+      await prisma.taskAssignee.createMany({ data: [
+        { taskId: ids.memberTask, userId: users.member.id },
+        // A project the member is not in (data from before assignments were checked).
+        { taskId: ids.taskB, userId: users.member.id },
+      ] });
+
+      const res = await fetch(`${base}/api/v1/tasks?assignee=me`, { headers: { Authorization: `Bearer ${users.member.token}` } });
+      const body = (await res.json()) as { data: Array<{ id: string; project: { id: string } }> };
+
+      expect(res.status).toBe(200);
+      expect(body.data.map((t) => t.id)).toEqual([withDate.id, ids.memberTask]);
+      expect(body.data[0].project.id).toBe(ids.projectA);
+    });
+
+    it('answers 422 to anything but assignee=me', async () => {
+      expect(await call('member', 'GET', '/tasks')).toBe(422);
+      expect(await call('member', 'GET', `/tasks?assignee=${users.owner.id}`)).toBe(422);
     });
   });
 

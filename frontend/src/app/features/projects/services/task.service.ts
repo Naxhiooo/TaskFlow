@@ -1,7 +1,8 @@
 import { Injectable, signal } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { EMPTY, catchError, finalize, tap } from 'rxjs';
+import { EMPTY, catchError, finalize, map, tap } from 'rxjs';
 import {
+  IMyTask,
   ITask,
   ICreateTaskRequest,
   IUpdateTaskRequest,
@@ -50,6 +51,12 @@ export class TaskService {
       catchError(() => { this.loadError.set(true); return EMPTY; }),
       finalize(() => this.loading.set(false)),
     );
+  }
+
+  /** "Mis tareas": the open tasks assigned to the user, across their projects, the soonest due first. */
+  loadMine() {
+    return this.http.get<IApiResponse<IMyTask[]>>(`${environment.apiUrl}/tasks`, { params: { assignee: 'me' } })
+      .pipe(map((res) => res.data ?? []));
   }
 
   /** Reads the board again without showing it as loading (after a reconnection); a failure leaves it as it is. */

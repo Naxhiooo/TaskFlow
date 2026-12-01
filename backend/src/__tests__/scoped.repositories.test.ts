@@ -11,7 +11,7 @@ import { userRepository } from '../repositories/user.repository';
 // Task updates run in a transaction: $transaction calls the callback with the same mocked client.
 jest.mock('../config/database.config', () => {
   const prisma = {
-    task:         { findFirst: jest.fn(), update: jest.fn(), updateMany: jest.fn(), delete: jest.fn() },
+    task:         { findFirst: jest.fn(), findMany: jest.fn(), update: jest.fn(), updateMany: jest.fn(), delete: jest.fn() },
     taskAssignee: { deleteMany: jest.fn(), createMany: jest.fn() },
     comment:      { findFirst: jest.fn(), findMany: jest.fn(), update: jest.fn(), delete: jest.fn() },
     label:        { findFirst: jest.fn(), count: jest.fn(), update: jest.fn(), delete: jest.fn() },
@@ -104,6 +104,28 @@ describe('taskRepository', () => {
   it('deletes a task only within its project', async () => {
     await taskRepository.delete(TASK, PROJECT);
     expect(whereOf(prisma.task.delete)).toEqual({ id: TASK, projectId: PROJECT });
+  });
+});
+
+describe('taskRepository — lists across tasks', () => {
+  const USER = '66666666-6666-4666-8666-666666666666';
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('lists as "my tasks" only open tasks assigned to the user, in projects they are a member of', async () => {
+    await taskRepository.findOpenAssignedTo(USER);
+
+    expect(whereOf(prisma.task.findMany)).toEqual({
+      status: { not: 'DONE' },
+      assignees: { some: { userId: USER } },
+      project: { members: { some: { userId: USER } } },
+    });
+  });
+
+  it('reads several tasks again only within their project', async () => {
+    await taskRepository.findManyByIds([TASK], PROJECT);
+
+    expect(whereOf(prisma.task.findMany)).toEqual({ id: { in: [TASK] }, projectId: PROJECT });
   });
 });
 

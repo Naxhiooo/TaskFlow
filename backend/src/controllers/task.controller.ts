@@ -18,6 +18,13 @@ export const taskController = {
     } catch (err) { next(err); }
   },
 
+  getMine: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const tasks = await taskService.getAssignedTo(req.auth!.sub);
+      sendSuccess(res, tasks, 'Tasks retrieved');
+    } catch (err) { next(err); }
+  },
+
   getById: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const task = await taskService.getById(req.params['taskId'], req.params['projectId']);
