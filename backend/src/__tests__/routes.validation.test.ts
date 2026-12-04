@@ -48,7 +48,9 @@ jest.mock('../controllers/auth.controller', () => {
 });
 jest.mock('../controllers/user.controller', () => {
   const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
-  return { userController: { getMe: ok(), updateMe: ok(), changePassword: ok() } };
+  return {
+    userController: { getMe: ok(), updateMe: ok(), changePassword: ok(), getNotificationPreferences: ok(), updateNotificationPreferences: ok() },
+  };
 });
 jest.mock('../controllers/project.controller', () => {
   const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
@@ -226,6 +228,28 @@ describe('user routes', () => {
 
   it('PATCH /users/me accepts a normal name', async () => {
     const res = await json('PATCH', '/users/me', { name: 'Ana Pérez' });
+
+    expect(res.status).toBe(200);
+  });
+
+  it.each([
+    [{ types: [{ type: 'project.invited', inApp: false }] }],
+    [{ types: [{ type: 'task.due', inApp: 'false' }] }],
+    [{ types: [{ type: 'task.due', inApp: true, email: 'sí' }] }],
+    [{ mutedProjectIds: ['no-es-un-id'] }],
+    [{ types: [], extra: true }],
+  ])('PUT /users/me/notification-preferences refuses %j', async (body) => {
+    const res = await json('PUT', '/users/me/notification-preferences', body);
+
+    expect(res.status).toBe(422);
+    expect(userController.updateNotificationPreferences).not.toHaveBeenCalled();
+  });
+
+  it('PUT /users/me/notification-preferences accepts the settings of the profile', async () => {
+    const res = await json('PUT', '/users/me/notification-preferences', {
+      types: [{ type: 'task.due', inApp: false, email: true }, { type: 'comment.created', inApp: true, email: null }],
+      mutedProjectIds: [PROJECT],
+    });
 
     expect(res.status).toBe(200);
   });

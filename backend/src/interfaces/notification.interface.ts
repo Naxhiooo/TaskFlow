@@ -1,6 +1,6 @@
 export type NotificationType =
   | 'task.assigned' | 'comment.created' | 'comment.mention' | 'member.joined' | 'project.invited'
-  | 'member.role_changed' | 'project.transferred';
+  | 'member.role_changed' | 'project.transferred' | 'task.due';
 
 export interface INotification {
   id:        string;

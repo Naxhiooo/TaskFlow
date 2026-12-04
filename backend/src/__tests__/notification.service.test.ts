@@ -1,10 +1,15 @@
 import { notificationService } from '../services/notification.service';
 import { notificationRepository } from '../repositories/notification.repository';
 import { projectRepository } from '../repositories/project.repository';
+import { notificationPreferenceRepository } from '../repositories/notification-preference.repository';
 import { getIo } from '../config/io.config';
 
 jest.mock('../repositories/notification.repository');
 jest.mock('../repositories/project.repository');
+jest.mock('../repositories/notification-preference.repository', () => ({
+  ...jest.requireActual('../repositories/notification-preference.repository'),
+  notificationPreferenceRepository: { findForUser: jest.fn().mockResolvedValue([]) },
+}));
 jest.mock('../config/io.config');
 
 const stored = (id: string, fields: Record<string, unknown> = {}) => ({
@@ -61,6 +66,38 @@ describe('notificationService: the project of each notification', () => {
 
     expect(to).toHaveBeenCalledWith('user:user-1');
     expect(emit).toHaveBeenCalledWith('notification', expect.objectContaining({ id: 'n1', projectName: 'Web', taskId: 'task-1' }));
-    expect(sent.projectName).toBe('Web');
+    expect(sent?.projectName).toBe('Web');
+  });
+});
+
+describe('notificationService: the user\'s settings', () => {
+  const send = (type: string, projectId = 'proj-1') =>
+    notificationService.send({ userId: 'user-1', type: type as never, title: 't', body: 'b', projectId });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (projectRepository.findNamesForMember as jest.Mock).mockResolvedValue([]);
+    (notificationRepository.create as jest.Mock).mockImplementation(async (dto: Record<string, unknown>) => stored('n1', dto));
+  });
+
+  it('keeps out of the bell a type the user turned off, or anything from a project they muted', async () => {
+    (notificationPreferenceRepository.findForUser as jest.Mock).mockResolvedValue([
+      { projectId: '', type: 'comment.created', inApp: false, email: true },
+      { projectId: 'proj-muted', type: '*', inApp: false, email: false },
+    ]);
+
+    expect(await send('comment.created')).toBeNull();
+    expect(await send('task.assigned', 'proj-muted')).toBeNull();
+    expect(await send('task.assigned')).not.toBeNull();
+    expect(notificationRepository.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('always delivers invitations and changes of role or owner', async () => {
+    (notificationPreferenceRepository.findForUser as jest.Mock).mockResolvedValue([
+      { projectId: 'proj-1', type: '*', inApp: false, email: false },
+    ]);
+
+    for (const type of ['project.invited', 'member.role_changed', 'project.transferred']) expect(await send(type)).not.toBeNull();
+    expect(notificationPreferenceRepository.findForUser).not.toHaveBeenCalled();
   });
 });

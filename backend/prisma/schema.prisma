@@ -45,24 +45,26 @@ enum TaskStatus {
 }
 
 model User {
-  id           String   @id @default(uuid())
-  name         String
-  email        String       @unique
-  passwordHash String?      @map("password_hash")
-  avatarUrl    String?      @map("avatar_url")
-  provider       AuthProvider @default(LOCAL)
-  providerId     String?      @map("provider_id")
-  emailVerified  Boolean      @default(false) @map("email_verified")
-  createdAt      DateTime     @default(now()) @map("created_at")
-  updatedAt      DateTime     @updatedAt @map("updated_at")
+  id            String       @id @default(uuid())
+  name          String
+  email         String       @unique
+  passwordHash  String?      @map("password_hash")
+  avatarUrl     String?      @map("avatar_url")
+  provider      AuthProvider @default(LOCAL)
+  providerId    String?      @map("provider_id")
+  emailVerified Boolean      @default(false) @map("email_verified")
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
 
-  refreshTokens       RefreshToken[]
-  emailVerifications  EmailVerification[]
-  notifications       Notification[]
-  memberships         ProjectMember[]
-  taskAssignments     TaskAssignee[]
-  createdTasks        Task[]          @relation("TaskCreator")
-  comments            Comment[]
+  refreshTokens           RefreshToken[]
+  emailVerifications      EmailVerification[]
+  notifications           Notification[]
+  memberships             ProjectMember[]
+  taskAssignments         TaskAssignee[]
+  createdTasks            Task[]                   @relation("TaskCreator")
+  comments                Comment[]
+  notificationPreferences NotificationPreference[]
+  taskReminders           TaskReminder[]
 
   @@map("users")
 }
@@ -112,12 +114,12 @@ model EmailVerification {
 }
 
 model Project {
-  id          String   @id @default(uuid())
+  id          String    @id @default(uuid())
   name        String
   description String?
-  slug        String   @unique
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  slug        String    @unique
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
   /// Deleted: hidden from everyone, its owner can restore it until the daily job purges it (30 days later).
   archivedAt  DateTime? @map("archived_at")
 
@@ -181,6 +183,7 @@ model Task {
   comments  Comment[]
   labels    TaskLabel[]
   assignees TaskAssignee[]
+  reminders TaskReminder[]
 
   @@index([projectId])
   @@index([creatorId])
@@ -206,7 +209,7 @@ model Label {
   name      String
   color     String
 
-  project Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
   tasks   TaskLabel[]
 
   @@index([projectId])
@@ -239,4 +242,42 @@ model Comment {
   @@index([taskId])
   @@index([authorId])
   @@map("comments")
+}
+
+/// What a user wants to be told, and how. A row with an empty projectId is their general setting for a type; a row
+/// with a project's ID and type "*" mutes that project. Without a row, everything is on.
+model NotificationPreference {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  /// Empty for the general setting; a project's ID (no foreign key: "" is not a project) for that project only.
+  projectId String   @default("") @map("project_id")
+  /// A notification type (task.assigned, task.due…), or "*" for all of them.
+  type      String
+  inApp     Boolean  @default(true) @map("in_app")
+  email     Boolean  @default(true)
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, projectId, type])
+  @@map("notification_preferences")
+}
+
+/// Each due-date reminder sent: one per task, person, kind and due day. The unique key is what keeps the daily job
+/// from repeating one, also when two API instances run it; a new due date can bring a new reminder.
+model TaskReminder {
+  id      String   @id @default(uuid())
+  taskId  String   @map("task_id")
+  userId  String   @map("user_id")
+  /// due_today or overdue
+  kind    String
+  dueDate DateTime @map("due_date")
+  sentAt  DateTime @default(now()) @map("sent_at")
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, userId, kind, dueDate])
+  @@index([userId])
+  @@map("task_reminders")
 }

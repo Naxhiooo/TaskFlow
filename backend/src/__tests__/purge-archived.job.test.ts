@@ -3,10 +3,12 @@ import { projectRepository } from '../repositories/project.repository';
 import { taskRepository } from '../repositories/task.repository';
 import { notificationRepository } from '../repositories/notification.repository';
 import { activityRepository } from '../repositories/activity.repository';
+import { notificationPreferenceRepository } from '../repositories/notification-preference.repository';
 
 jest.mock('../repositories/project.repository');
 jest.mock('../repositories/task.repository');
 jest.mock('../repositories/notification.repository');
+jest.mock('../repositories/notification-preference.repository');
 jest.mock('../repositories/activity.repository', () => ({ activityRepository: { deleteForProject: jest.fn() } }));
 jest.mock('../utils/logger.utils', () => ({ logger: { info: jest.fn(), error: jest.fn() } }));
 
@@ -27,6 +29,7 @@ describe('purgeArchived', () => {
     expect(notificationRepository.deleteForTasks).toHaveBeenCalledWith(['t1', 't2']);
     expect(projectRepository.delete).toHaveBeenCalledWith('p1');
     expect(notificationRepository.deleteForProject).toHaveBeenCalledWith('p1');
+    expect(notificationPreferenceRepository.deleteForProject).toHaveBeenCalledWith('p1');
     expect(activityRepository.deleteForProject).toHaveBeenCalledWith('p1');
   });
 

@@ -332,7 +332,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.production up -d --bui
 - The databases are reachable only inside the stack. The API connects with users that own the TaskFlow databases but are not administrators; the scripts in `deploy/` create them the first time.
 - In Google and GitHub, register `<APP_URL>/api/v1/auth/google/callback` and `<APP_URL>/api/v1/auth/github/callback`.
 - Avatars live in the `uploads` volume: back it up along with the databases.
-- The API runs its daily jobs itself, from `JOBS_HOUR` in `JOBS_TIME_ZONE`: today, the purge of the projects and tasks deleted more than 30 days ago (until then their owners can restore them). With several API instances, a PostgreSQL advisory lock runs each job on one of them at a time, and every job is safe to run twice.
+- The API runs its daily jobs itself, from `JOBS_HOUR` in `JOBS_TIME_ZONE`: the purge of the projects and tasks deleted more than 30 days ago (until then their owners can restore them), and the due-date reminders (a notification for each task due that day or overdue, and one email per person; each person can turn them off in their profile). With several API instances, a PostgreSQL advisory lock runs each job on one of them at a time, and every job is safe to run twice. They are on in production; elsewhere only with `JOBS_ENABLED=true`, since the reminders email everyone in the database.
 
 ---
 

@@ -63,6 +63,27 @@ export const taskRepository = {
       take: MY_TASKS_LIMIT,
     }),
 
+  /**
+   * For the due-date reminders: the open tasks due between two days (both included) that someone is assigned to, in
+   * live projects, with what the reminder and the email need.
+   */
+  findDueForReminders: (from: Date, to: Date) =>
+    prisma.task.findMany({
+      where: {
+        archivedAt: null,
+        status: { not: TaskStatus.DONE },
+        dueDate: { gte: from, lte: to },
+        project: { archivedAt: null },
+        assignees: { some: {} },
+      },
+      select: {
+        id: true, title: true, dueDate: true, projectId: true,
+        project:   { select: { name: true } },
+        assignees: { select: { user: { select: { id: true, name: true, email: true } } } },
+      },
+      orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }],
+    }),
+
   findManyByIds: (ids: string[], projectId: string) =>
     prisma.task.findMany({ where: { id: { in: ids }, projectId, archivedAt: null }, include: taskInclude }),
 

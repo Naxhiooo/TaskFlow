@@ -59,6 +59,22 @@ describe('emails with names chosen by users', () => {
     expect(lastMail().text).toContain('/auth/verify-email?token=token456#invitation=inv-token');
   });
 
+  it('lists the tasks of the daily email with links that open them, without the markup in their names', async () => {
+    await emailService.sendDueDigest('ana@test.dev', 'Ana', [
+      { taskId: 't1', title: '<b>Login</b>', projectId: 'p1', projectName: 'Web', dueDate: '2026-12-04', kind: 'due_today' },
+      { taskId: 't2', title: 'Pagos', projectId: 'p1', projectName: '"><script>x</script>', dueDate: '2026-12-02', kind: 'overdue' },
+    ]);
+
+    const { html, text } = lastMail();
+    expect(text).toContain('Vencen hoy:');
+    expect(text).toMatch(/- <b>Login<\/b> \(Web\): \S+\/projects\/p1\?task=t1/);
+    expect(text).toContain('Se vencieron:');
+    expect(text).toContain('vencía el 2 dic');
+    expect(html).not.toContain('<b>Login</b>');
+    expect(html).not.toContain('<script>');
+    expect(html).toContain('/projects/p1?task=t2');
+  });
+
   it('cannot add markup to the verification email through the user name', async () => {
     await emailService.sendVerificationEmail('victima@test.dev', '<img src=x onerror=alert(1)>', 'token456');
 

@@ -15,6 +15,7 @@ import { setIo } from './config/io.config';
 import { registerSocketHandlers } from './config/socket.handlers';
 import { startScheduler } from './jobs/scheduler';
 import { purgeArchivedJob } from './jobs/purge-archived.job';
+import { dueRemindersJob } from './jobs/due-reminders.job';
 
 const httpServer = createServer(app);
 
@@ -56,7 +57,7 @@ const bootstrap = async (): Promise<void> => {
       logger.info(`🚀 TaskFlow API running on port ${env.port}`);
     });
 
-    if (env.jobs.enabled) stopJobs = startScheduler([purgeArchivedJob]);
+    if (env.jobs.enabled) stopJobs = startScheduler([purgeArchivedJob, dueRemindersJob]);
   } catch (err) {
     logger.error('Failed to start server', err);
     process.exit(1);

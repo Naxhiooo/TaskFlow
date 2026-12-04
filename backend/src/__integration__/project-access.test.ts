@@ -10,6 +10,7 @@ import { prisma } from '../config/database.config';
 import { signAccessToken } from '../utils/jwt.utils';
 import { emailService } from '../services/email.service';
 import { purgeArchived } from '../jobs/purge-archived.job';
+import { sendDueReminders } from '../jobs/due-reminders.job';
 
 // ── Mocks ──────────────────────────────────────────────────────────────
 jest.mock('../repositories/activity.repository', () => ({
@@ -28,6 +29,7 @@ jest.mock('../services/email.service', () => ({
     sendInvitationEmail:    jest.fn().mockResolvedValue(undefined),
     sendVerificationEmail:  jest.fn().mockResolvedValue(undefined),
     sendPasswordResetEmail: jest.fn().mockResolvedValue(undefined),
+    sendDueDigest:          jest.fn().mockResolvedValue(undefined),
   },
 }));
 
@@ -359,6 +361,54 @@ runs('project access, end to end', () => {
       expect(await call('member', 'POST', `${route}/restore`)).toBe(200);
       expect(await call('member', 'GET', route)).toBe(200);
       expect(await call('member', 'POST', `${route}/restore`)).toBe(404);
+    });
+  });
+
+  describe('due-date reminders', () => {
+    const route = '/users/me/notification-preferences';
+    const request = async (who: Who, method: string, body?: unknown) => {
+      const res = await fetch(`${base}/api/v1${route}`, {
+        method,
+        headers: { Authorization: `Bearer ${users[who].token}`, 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      return { status: res.status, body: (await res.json()) as { data: { types: Array<{ type: string; inApp: boolean; email: boolean | null }>; mutedProjectIds: string[] } } };
+    };
+
+    it('saves each person\'s settings, and mutes only their own projects', async () => {
+      const saved = await request('member', 'PUT', {
+        types: [{ type: 'comment.created', inApp: false }], mutedProjectIds: [ids.projectB, ids.projectA],
+      });
+
+      expect(saved.status).toBe(200);
+      expect(saved.body.data.types.find((t) => t.type === 'comment.created')).toEqual({ type: 'comment.created', inApp: false, email: null });
+      expect(saved.body.data.mutedProjectIds).toEqual([ids.projectA]);
+
+      const unmuted = await request('member', 'PUT', { mutedProjectIds: [] });
+      expect(unmuted.body.data.mutedProjectIds).toEqual([]);
+    });
+
+    it('reminds each assignee once, also when the job runs twice, and nothing from a muted project', async () => {
+      const today = new Date().toISOString().slice(0, 10);
+      const due = await prisma.task.create({ data: {
+        title: `${TAG} vence hoy`, projectId: ids.projectA, creatorId: users.owner.id, dueDate: new Date(`${today}T00:00:00Z`),
+        assignees: { create: [{ userId: users.member.id }, { userId: users.admin.id }] },
+      } });
+      await request('admin', 'PUT', { mutedProjectIds: [ids.projectA] });
+
+      await sendDueReminders(new Date(`${today}T12:00:00Z`));
+      await sendDueReminders(new Date(`${today}T12:00:00Z`));
+
+      const reminded = await prisma.notification.findMany({ where: { taskId: due.id, type: 'task.due' } });
+      expect(reminded.map((n) => n.userId)).toEqual([users.member.id]);
+      expect(await prisma.taskReminder.count({ where: { taskId: due.id } })).toBe(1);
+      const digests = (emailService.sendDueDigest as jest.Mock).mock.calls.filter(([to]) => to === users.member.email);
+      expect(digests).toHaveLength(1);
+      expect(digests[0][2]).toEqual(expect.arrayContaining([expect.objectContaining({ taskId: due.id, kind: 'due_today' })]));
+
+      // Out of the way of the other tests ("my tasks" lists the member's open tasks).
+      await prisma.task.delete({ where: { id: due.id } });
+      await request('admin', 'PUT', { mutedProjectIds: [] });
     });
   });
 

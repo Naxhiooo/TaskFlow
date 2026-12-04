@@ -1,5 +1,6 @@
 import { notificationRepository } from '../repositories/notification.repository';
 import { projectRepository } from '../repositories/project.repository';
+import { notificationPreferenceService } from './notification-preference.service';
 import { getIo } from '../config/io.config';
 import { ICreateNotificationDto, INotification } from '../interfaces/notification.interface';
 
@@ -27,7 +28,14 @@ const withProjectNames = async (userId: string, items: StoredNotification[]) => 
 };
 
 export const notificationService = {
+  /** To the bell, unless the user turned that type, or that project, off (notification-preference.service). */
   send: async (dto: ICreateNotificationDto) => {
+    if (!(await notificationPreferenceService.wants(dto.userId, dto.type, dto.projectId, 'inApp'))) return null;
+    return notificationService.deliver(dto);
+  },
+
+  /** Without looking at the settings: for a caller that already did (the reminders job reads them once per person). */
+  deliver: async (dto: ICreateNotificationDto) => {
     const [notification] = await withProjectNames(dto.userId, [await notificationRepository.create(dto)]);
     getIo()?.to(`user:${dto.userId}`).emit('notification', notification as unknown as INotification);
     return notification;

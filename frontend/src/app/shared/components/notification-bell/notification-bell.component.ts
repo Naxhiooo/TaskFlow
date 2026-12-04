@@ -110,6 +110,7 @@ export class NotificationBellComponent {
     if (type === 'project.invited') return '✉️';
     if (type === 'project.transferred') return '♛';
     if (type === 'member.role_changed') return '⇅';
+    if (type === 'task.due') return '⏰';
     return '👤';
   }
 }

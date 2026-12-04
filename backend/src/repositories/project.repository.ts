@@ -82,6 +82,16 @@ export const projectRepository = {
   findMember: (projectId: string, userId: string) =>
     prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId } } }),
 
+  /** The projects among `projectIds` the user is a member of. */
+  projectIdsOfMember: async (userId: string, projectIds: string[]): Promise<string[]> => {
+    if (!projectIds.length) return [];
+    const rows = await prisma.projectMember.findMany({
+      where:  { userId, projectId: { in: projectIds } },
+      select: { projectId: true },
+    });
+    return rows.map((r) => r.projectId);
+  },
+
   /** The subset of `userIds` that are members of the project. */
   filterMemberIds: async (projectId: string, userIds: string[]): Promise<string[]> => {
     if (!userIds.length) return [];

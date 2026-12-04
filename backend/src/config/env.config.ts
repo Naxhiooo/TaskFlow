@@ -18,6 +18,15 @@ const num = (key: string, fallback: number): number => {
   return value ? Number(value) : fallback;
 };
 
+/**
+ * The daily jobs run when JOBS_ENABLED says so, and by default only in production: elsewhere the reminders would
+ * email whoever is in the database (the demo users of the seed, for one) through the real SMTP server.
+ */
+const jobsEnabled = (): boolean => {
+  const value = (process.env.JOBS_ENABLED ?? '').trim().toLowerCase();
+  return value ? value === 'true' : process.env.NODE_ENV === 'production';
+};
+
 /** A site address from the environment, without the trailing slash. */
 const origin = (value: string): string => value.trim().replace(/\/+$/, '');
 
@@ -74,7 +83,7 @@ export const env = {
   // Daily jobs inside the API (the purge of what was deleted 30 days ago; due-date reminders): from this hour on,
   // in this time zone. With several API instances, a PostgreSQL lock runs each job on one of them at a time.
   jobs: {
-    enabled:  (process.env.JOBS_ENABLED ?? '').trim().toLowerCase() !== 'false',
+    enabled:  jobsEnabled(),
     timeZone: process.env.JOBS_TIME_ZONE?.trim() || 'UTC',
     hour:     num('JOBS_HOUR', 8),
   },
