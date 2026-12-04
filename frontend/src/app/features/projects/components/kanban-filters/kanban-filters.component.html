@@ -6,7 +6,7 @@
       <input
         type="text"
         formControlName="search"
-        placeholder="Buscar tareas..." />
+        placeholder="Buscar en títulos y descripciones..." />
     </div>
 
     <select formControlName="priority" class="filter-select">
@@ -20,6 +20,13 @@
       <option value="">Todos los miembros</option>
       @for (m of members; track m.userId) {
         <option [value]="m.userId">{{ m.user?.name }}</option>
+      }
+    </select>
+
+    <select formControlName="due" class="filter-select" aria-label="Vencimiento">
+      <option value="">Cualquier vencimiento</option>
+      @for (d of dueOptions; track d.value) {
+        <option [value]="d.value">{{ d.label }}</option>
       }
     </select>
 

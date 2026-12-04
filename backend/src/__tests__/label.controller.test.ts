@@ -2,11 +2,13 @@ import { Request, Response, NextFunction } from 'express';
 import { labelController } from '../controllers/label.controller';
 import { labelRepository } from '../repositories/label.repository';
 import { taskRepository } from '../repositories/task.repository';
+import { realtime } from '../services/realtime.service';
 import { AppError } from '../middlewares/error.middleware';
 
 // ── Mocks ──────────────────────────────────────────────────────────────
 jest.mock('../repositories/label.repository');
 jest.mock('../repositories/task.repository');
+jest.mock('../services/realtime.service');
 
 const PROJECT = '11111111-1111-4111-8111-111111111111';
 const TASK    = '33333333-3333-4333-8333-333333333333';
@@ -128,6 +130,24 @@ describe('labelController — label and task of the project in the URL', () => {
 
     expect(labelRepository.addToTask).toHaveBeenCalledWith(TASK, LABEL);
     expect(labelRepository.removeFromTask).toHaveBeenCalledWith(TASK, LABEL, PROJECT);
+  });
+
+  it('sends the task to the open boards after its labels change', async () => {
+    await call('addToTask', { labelId: LABEL, taskId: TASK });
+    await call('removeFromTask', { labelId: LABEL, taskId: TASK });
+
+    expect((realtime.tasksChanged as jest.Mock).mock.calls).toEqual([[PROJECT, [TASK]], [PROJECT, [TASK]]]);
+  });
+
+  it('sends the tasks that carry a label after it is renamed or deleted, read before deleting it', async () => {
+    (labelRepository.taskIdsWith as jest.Mock).mockResolvedValue([TASK]);
+
+    await call('update', { labelId: LABEL }, { name: 'nueva', color: '#123456' });
+    await call('delete', { labelId: LABEL });
+
+    expect((realtime.tasksChanged as jest.Mock).mock.calls).toEqual([[PROJECT, [TASK]], [PROJECT, [TASK]]]);
+    expect((labelRepository.taskIdsWith as jest.Mock).mock.invocationCallOrder[1])
+      .toBeLessThan((labelRepository.delete as jest.Mock).mock.invocationCallOrder[0]);
   });
 
   it('answers 200 when the link is already gone', async () => {

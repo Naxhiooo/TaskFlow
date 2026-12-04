@@ -15,6 +15,29 @@ export const activityRepository = {
   countByProject: (projectId: string) =>
     ActivityModel.countDocuments({ projectId }),
 
+  /** The log of a purged project. */
+  deleteForProject: (projectId: string) =>
+    ActivityModel.deleteMany({ projectId }),
+
+  /**
+   * The project's tasks created, and completed (moved to DONE, or created there), since `since`: only what
+   * the weekly trend needs from each entry.
+   */
+  taskFlowSince: (projectId: string, since: Date) =>
+    ActivityModel.find(
+      {
+        projectId,
+        createdAt: { $gte: since },
+        $or: [
+          { action: 'task.created' },
+          { action: 'task.status_changed', 'metadata.changes.status.to': 'DONE' },
+          // Status changes in the older format ({ previousStatus, status }).
+          { action: 'task.status_changed', 'metadata.status': 'DONE' },
+        ],
+      },
+      { action: 1, entityId: 1, createdAt: 1, 'metadata.status': 1, 'metadata.changes.status.to': 1 },
+    ).lean(),
+
   /** Which of `taskIds` were moved to DONE, or created there, since `since`. */
   completedTaskIdsSince: async (projectId: string, taskIds: string[], since: Date): Promise<string[]> => {
     if (taskIds.length === 0) return [];

@@ -20,6 +20,10 @@ export const labelRepository = {
   delete: (id: string, projectId: string) =>
     prisma.label.delete({ where: { id, projectId } }),
 
+  /** The IDs of the tasks that carry the label. */
+  taskIdsWith: async (labelId: string): Promise<string[]> =>
+    (await prisma.taskLabel.findMany({ where: { labelId }, select: { taskId: true } })).map((link) => link.taskId),
+
   addToTask: (taskId: string, labelId: string) =>
     prisma.taskLabel.upsert({
       where:  { taskId_labelId: { taskId, labelId } },

@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { tap } from 'rxjs';
 import { AuthService } from '../../auth/services/auth.service';
 import { IUser } from '../../../shared/interfaces/user.interface';
+import { INotificationPreferences } from '../../../shared/interfaces/notification.interface';
 import { IApiResponse } from '../../../shared/interfaces/api-response.interface';
 import { environment } from '../../../../environments/environment';
 
@@ -24,5 +25,14 @@ export class ProfileService {
 
   changePassword(currentPassword: string, newPassword: string) {
     return this.http.patch<IApiResponse<null>>(`${this.url}/password`, { currentPassword, newPassword });
+  }
+
+  getNotificationPreferences() {
+    return this.http.get<IApiResponse<INotificationPreferences>>(`${this.url}/notification-preferences`);
+  }
+
+  /** Saves every setting at once: the muted projects not listed are unmuted. */
+  saveNotificationPreferences(preferences: INotificationPreferences) {
+    return this.http.put<IApiResponse<INotificationPreferences>>(`${this.url}/notification-preferences`, preferences);
   }
 }

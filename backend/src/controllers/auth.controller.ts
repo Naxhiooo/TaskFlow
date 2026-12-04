@@ -5,7 +5,8 @@ import { sendSuccess, sendCreated } from '../utils/response.utils';
 export const authController = {
   register: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const result = await authService.register(req.body);
+      const { name, email, password, invitationToken } = req.body;
+      const result = await authService.register({ name, email, password, invitationToken });
       sendCreated(res, result, 'User registered successfully');
     } catch (err) { next(err); }
   },
@@ -33,7 +34,7 @@ export const authController = {
 
   verifyEmail: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const result = await authService.verifyEmail(req.body.token, req.body.password);
+      const result = await authService.verifyEmail(req.body.token, req.body.password, req.body.invitationToken);
       sendSuccess(res, result, 'Email verified successfully');
     } catch (err) { next(err); }
   },

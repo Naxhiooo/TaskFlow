@@ -11,17 +11,97 @@
       <span class="stats-kpi-label">Total de tareas</span>
     </div>
     <div class="stats-kpi">
-      <span class="stats-kpi-value" style="color: var(--color-success)">{{ s.tasksByStatus['DONE'] ?? 0 }}</span>
+      <span class="stats-kpi-value" style="color: var(--color-success)">{{ s.tasksByStatus.DONE ?? 0 }}</span>
       <span class="stats-kpi-label">Completadas</span>
     </div>
+    <button type="button" class="stats-kpi stats-kpi--link" [disabled]="!s.overdueTasks"
+      title="Tareas sin terminar cuyo día de vencimiento ya pasó"
+      (click)="showTasks.emit({ due: 'overdue' })">
+      <span class="stats-kpi-value" [class.stats-kpi-value--danger]="s.overdueTasks > 0">
+        @if (s.overdueTasks > 0) { <span aria-hidden="true">⚠ </span> }{{ s.overdueTasks }}
+      </span>
+      <span class="stats-kpi-label">Vencidas</span>
+      @if (s.overdueTasks > 0) { <span class="stats-kpi-hint">Ver en la lista →</span> }
+    </button>
+    <button type="button" class="stats-kpi stats-kpi--link" [disabled]="!s.dueSoonTasks"
+      title="Tareas sin terminar que vencen hoy o en los próximos 7 días"
+      (click)="showTasks.emit({ due: 'soon' })">
+      <span class="stats-kpi-value" style="color: var(--color-warning)">{{ s.dueSoonTasks }}</span>
+      <span class="stats-kpi-label">Vencen en 7 días</span>
+      @if (s.dueSoonTasks > 0) { <span class="stats-kpi-hint">Ver en la lista →</span> }
+    </button>
     <div class="stats-kpi" title="Tareas que pasaron a Completado en los últimos 7 días y siguen ahí">
-      <span class="stats-kpi-value" style="color: var(--color-warning)">{{ s.completedLast7Days }}</span>
+      <span class="stats-kpi-value">{{ s.completedLast7Days }}</span>
       <span class="stats-kpi-label">Completadas en 7 días</span>
     </div>
     <div class="stats-kpi">
-      <span class="stats-kpi-value" style="color: var(--color-primary)">{{ s.tasksByStatus['IN_PROGRESS'] ?? 0 }}</span>
+      <span class="stats-kpi-value" style="color: var(--color-primary)">{{ s.tasksByStatus.IN_PROGRESS ?? 0 }}</span>
       <span class="stats-kpi-label">En progreso</span>
     </div>
+  </div>
+
+  <!-- Weekly trend -->
+  <div class="stats-card stats-card--full trend-card">
+    <div class="trend-header">
+      <h3 class="stats-card-title">Creadas y completadas por semana</h3>
+      <div class="trend-legend">
+        <span class="trend-key"><span class="trend-swatch trend-swatch--created"></span>Creadas</span>
+        <span class="trend-key"><span class="trend-swatch trend-swatch--completed"></span>Completadas</span>
+      </div>
+    </div>
+
+    <div class="trend" role="group" aria-label="Tareas creadas y completadas en las últimas 8 semanas">
+      <div class="trend-axis" aria-hidden="true">
+        @for (tick of scale().ticks; track tick) {
+          <span class="trend-tick" [style.bottom.%]="barHeight(tick)">{{ tick }}</span>
+        }
+      </div>
+      <div class="trend-plot">
+        @for (tick of scale().ticks; track tick) {
+          <div class="trend-grid" aria-hidden="true" [style.bottom.%]="barHeight(tick)"></div>
+        }
+        @for (week of s.weekly; track week.start; let i = $index, last = $last) {
+          <div class="trend-week" tabindex="0" [attr.aria-label]="weekSummary(week)"
+            (mouseenter)="activeWeek.set(i)" (mouseleave)="activeWeek.set(null)"
+            (focus)="activeWeek.set(i)" (blur)="activeWeek.set(null)">
+            <div class="trend-bars" aria-hidden="true">
+              <div class="trend-bar trend-bar--created" [style.height.%]="barHeight(week.created)">
+                @if (last && week.created) { <span class="trend-value">{{ week.created }}</span> }
+              </div>
+              <div class="trend-bar trend-bar--completed" [style.height.%]="barHeight(week.completed)">
+                @if (last && week.completed) { <span class="trend-value">{{ week.completed }}</span> }
+              </div>
+            </div>
+            @if (activeWeek() === i) {
+              <div class="trend-tooltip" role="tooltip" [class.trend-tooltip--start]="i < 2" [class.trend-tooltip--end]="i > s.weekly.length - 3">
+                <strong>{{ weekRange(week) }}</strong>
+                <span><span class="trend-swatch trend-swatch--created"></span>{{ count(week.created, 'creada') }}</span>
+                <span><span class="trend-swatch trend-swatch--completed"></span>{{ count(week.completed, 'completada') }}</span>
+              </div>
+            }
+          </div>
+        }
+      </div>
+    </div>
+    <div class="trend-labels" aria-hidden="true">
+      @for (week of s.weekly; track week.start) {
+        <span>{{ shortDay(week.start) }}</span>
+      }
+    </div>
+
+    <details class="trend-table">
+      <summary>Ver como tabla</summary>
+      <table>
+        <thead>
+          <tr><th scope="col">Semana</th><th scope="col">Creadas</th><th scope="col">Completadas</th></tr>
+        </thead>
+        <tbody>
+          @for (week of s.weekly; track week.start) {
+            <tr><td>{{ weekRange(week) }}</td><td>{{ week.created }}</td><td>{{ week.completed }}</td></tr>
+          }
+        </tbody>
+      </table>
+    </details>
   </div>
 
   <div class="stats-grid">
@@ -31,19 +111,17 @@
       <h3 class="stats-card-title">Tareas por estado</h3>
       <div class="stats-bars">
         @for (key of STATUS_ORDER; track key) {
-          @if ((s.tasksByStatus[key] ?? 0) > 0 || true) {
-            <div class="stats-bar-row">
-              <span class="stats-bar-label">{{ STATUS_LABELS[key] }}</span>
-              <div class="stats-bar-track">
-                <div
-                  class="stats-bar-fill"
-                  [style.width]="barWidth(s.tasksByStatus[key] ?? 0, s.totalTasks)"
-                  [style.background-color]="STATUS_COLORS[key]">
-                </div>
+          <div class="stats-bar-row">
+            <span class="stats-bar-label">{{ STATUS_LABELS[key] }}</span>
+            <div class="stats-bar-track">
+              <div
+                class="stats-bar-fill"
+                [style.width]="barWidth(s.tasksByStatus[key] ?? 0, s.totalTasks)"
+                [style.background-color]="STATUS_COLORS[key]">
               </div>
-              <span class="stats-bar-count">{{ s.tasksByStatus[key] ?? 0 }}</span>
             </div>
-          }
+            <span class="stats-bar-count">{{ s.tasksByStatus[key] ?? 0 }}</span>
+          </div>
         }
       </div>
     </div>
@@ -97,6 +175,12 @@
               <span class="workload-counts">
                 <strong>{{ m.activeTasks }}</strong> activas · {{ m.totalTasks }} total
               </span>
+              @if (m.overdueTasks > 0) {
+                <button type="button" class="workload-overdue" (click)="showTasks.emit({ assigneeId: m.userId, due: 'overdue' })"
+                  [attr.aria-label]="overdueLabel(m)">
+                  <span aria-hidden="true">⚠</span> {{ count(m.overdueTasks, 'vencida') }}
+                </button>
+              }
             </div>
           </div>
         }

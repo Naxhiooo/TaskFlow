@@ -14,6 +14,12 @@
         </button>
         <button
           class="tab-btn"
+          [class.active]="activeTab === 'list'"
+          (click)="activeTab = 'list'">
+          📄 Lista
+        </button>
+        <button
+          class="tab-btn"
           [class.active]="activeTab === 'stats'"
           (click)="activeTab = 'stats'">
           📊 Estadísticas
@@ -35,13 +41,19 @@
 
     @if (activeTab === 'board') {
       <div class="tab-content">
-        <app-kanban-board [projectId]="id" />
+        <app-kanban-board [projectId]="id" [(filters)]="filters" (openTask)="openTask($event)" (newTask)="newTask($event)" />
+      </div>
+    }
+
+    @if (activeTab === 'list') {
+      <div class="tab-content">
+        <app-task-list [projectId]="id" [(filters)]="filters" (openTask)="openTask($event)" (newTask)="newTask($event)" />
       </div>
     }
 
     @if (activeTab === 'stats') {
       <div class="tab-content page-content">
-        <app-project-stats [projectId]="id" />
+        <app-project-stats [projectId]="id" (showTasks)="showTasks($event)" />
       </div>
     }
 
@@ -55,6 +67,19 @@
       <div class="tab-content">
         <app-activity-feed [projectId]="id" />
       </div>
+    }
+
+    @if (modalOpen()) {
+      @for (key of [modalKey()]; track key) {
+        <app-task-modal
+          [projectId]="id"
+          [members]="members"
+          [task]="modalTask()"
+          [defaultStatus]="modalDefaultStatus()"
+          [currentUserRole]="currentUserRole"
+          (closed)="closeModal()"
+          (saved)="closeModal()" />
+      }
     }
   } @else if (projectService.selectedError() === 403 || projectService.selectedError() === 404) {
     <div class="load-error" role="alert">

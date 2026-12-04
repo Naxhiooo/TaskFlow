@@ -19,9 +19,13 @@
             <div class="comment-header">
               <span class="comment-author">{{ comment.author?.name }}</span>
               <span class="comment-date">{{ comment.createdAt | dateFormat:'relative' }}</span>
-              @if (isOwn(comment) && editingId() !== comment.id) {
-                <button type="button" class="btn-icon" (click)="startEdit(comment)" title="Editar">✏️</button>
-                <button type="button" class="btn-icon danger" (click)="delete(comment.id)" title="Eliminar">✕</button>
+              @if (editingId() !== comment.id) {
+                @if (isOwn(comment)) {
+                  <button type="button" class="btn-icon" (click)="startEdit(comment)" title="Editar">✏️</button>
+                }
+                @if (canDelete(comment)) {
+                  <button type="button" class="btn-icon danger" (click)="delete(comment.id)" title="Eliminar">✕</button>
+                }
               }
             </div>
             @if (editingId() === comment.id) {

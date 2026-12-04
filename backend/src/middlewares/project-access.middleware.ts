@@ -3,8 +3,7 @@ import { prisma } from '../config/database.config';
 import { Role } from '@prisma/client';
 import { sendError } from '../utils/response.utils';
 import { isUuid } from '../utils/id.utils';
-
-const hierarchy: Role[] = [Role.MEMBER, Role.ADMIN, Role.OWNER];
+import { PERMISSIONS, ProjectAction, can, rankOf } from '../config/permissions';
 
 type AsyncMiddleware = (req: Request, res: Response, next: NextFunction) => Promise<void>;
 
@@ -17,7 +16,11 @@ const forwardErrors = (fn: AsyncMiddleware) =>
     fn(req, res, next).catch(next);
   };
 
-export const requireProjectAccess = (minRole?: Role) => forwardErrors(async (req, res, next) => {
+/**
+ * Membership of the project in the URL, with at least `minRole`. A deleted project is archived: for its members it
+ * no longer exists (404), except where `allowArchived` (its owner restores it there).
+ */
+export const requireProjectAccess = (minRole?: Role, { allowArchived = false } = {}) => forwardErrors(async (req, res, next) => {
   const projectId = req.params['projectId'];
   const userId = req.auth?.sub;
 
@@ -33,6 +36,7 @@ export const requireProjectAccess = (minRole?: Role) => forwardErrors(async (req
 
   const member = await prisma.projectMember.findUnique({
     where: { projectId_userId: { projectId, userId } },
+    include: { project: { select: { archivedAt: true } } },
   });
 
   if (!member) {
@@ -40,23 +44,29 @@ export const requireProjectAccess = (minRole?: Role) => forwardErrors(async (req
     return;
   }
 
-  if (minRole) {
-    const memberLevel  = hierarchy.indexOf(member.role);
-    const requiredLevel = hierarchy.indexOf(minRole);
+  if (member.project?.archivedAt && !allowArchived) {
+    sendError(res, 'Project not found', 404);
+    return;
+  }
 
-    if (memberLevel < requiredLevel) {
-      sendError(res, 'Forbidden — insufficient permissions', 403);
-      return;
-    }
+  if (minRole && rankOf(member.role) < rankOf(minRole)) {
+    sendError(res, 'Forbidden — insufficient permissions', 403);
+    return;
   }
 
   next();
 });
 
-/** A task ID alone says nothing about the project: only return the task if it belongs to this one. */
-const findTaskInProject = (taskId: string, projectId: string) =>
+/** Membership with the role that the permission table (config/permissions.ts) asks for the action. */
+export const requirePermission = (action: ProjectAction) => requireProjectAccess(PERMISSIONS[action]);
+
+/**
+ * A task ID alone says nothing about the project: only return the task if it belongs to this one. A deleted
+ * (archived) task is found only when `archived` (to restore it).
+ */
+const findTaskInProject = (taskId: string, projectId: string, archived = false) =>
   prisma.task.findFirst({
-    where: { id: taskId, projectId },
+    where: { id: taskId, projectId, archivedAt: archived ? { not: null } : null },
     select: { creatorId: true, assignees: { select: { userId: true } } },
   });
 
@@ -80,7 +90,7 @@ export const requireTaskInProject = forwardErrors(async (req, res, next) => {
  * The task must belong to the project in the URL. MEMBER can only modify tasks they created or are
  * assigned to; ADMIN/OWNER can modify any task of the project.
  */
-export const requireTaskAccess = forwardErrors(async (req, res, next) => {
+const taskAccess = (archived: boolean) => forwardErrors(async (req, res, next) => {
   const { taskId, projectId } = req.params;
   const userId = req.auth?.sub;
 
@@ -103,7 +113,7 @@ export const requireTaskAccess = forwardErrors(async (req, res, next) => {
     return;
   }
 
-  const task = await findTaskInProject(taskId, projectId);
+  const task = await findTaskInProject(taskId, projectId, archived);
 
   if (!task) {
     sendError(res, 'Task not found', 404);
@@ -111,7 +121,7 @@ export const requireTaskAccess = forwardErrors(async (req, res, next) => {
   }
 
   // ADMIN/OWNER can modify any task of the project
-  if (hierarchy.indexOf(member.role) >= hierarchy.indexOf(Role.ADMIN)) {
+  if (can(member.role, 'task.editAny')) {
     next();
     return;
   }
@@ -127,3 +137,8 @@ export const requireTaskAccess = forwardErrors(async (req, res, next) => {
 
   next();
 });
+
+export const requireTaskAccess = taskAccess(false);
+
+/** The same rule, for a task that was deleted (archived): whoever could delete it can restore it. */
+export const requireArchivedTaskAccess = taskAccess(true);

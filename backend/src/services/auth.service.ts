@@ -3,6 +3,8 @@ import { User } from '@prisma/client';
 import { userRepository } from '../repositories/user.repository';
 import { verificationRepository } from '../repositories/verification.repository';
 import { emailService } from './email.service';
+import { projectService } from './project.service';
+import { invitationRepository } from '../repositories/invitation.repository';
 import { hashPassword, comparePassword } from '../utils/hash.utils';
 import {
   signAccessToken, signRefreshToken, verifyRefreshToken, sessionIdOf,
@@ -11,7 +13,7 @@ import {
 import { logger } from '../utils/logger.utils';
 import { getIo } from '../config/io.config';
 import { AppError } from '../middlewares/error.middleware';
-import { ICreateUserDto, IUserPublic } from '../interfaces/user.interface';
+import { IRegisterDto, IUserPublic } from '../interfaces/user.interface';
 import { ILoginDto, IAuthResponse, IAuthTokens, IJwtPayload } from '../interfaces/auth.interface';
 
 const ACCESS_EXPIRES_DAYS = 7;
@@ -51,8 +53,16 @@ const publicUser = (user: Pick<User, 'id' | 'name' | 'email' | 'avatarUrl' | 'pr
   hasPassword: user.passwordHash !== null, createdAt: user.createdAt,
 });
 
+/** An invitation still open for this address: the one that brought someone to register. */
+const openInvitationFor = async (token: string | undefined, email: string) => {
+  if (!token) return null;
+  const invitation = await invitationRepository.findByToken(token);
+  const open = invitation?.status === 'PENDING' && invitation.expiresAt > new Date() && invitation.email === email;
+  return open ? invitation : null;
+};
+
 export const authService = {
-  register: async (dto: ICreateUserDto): Promise<{ message: string }> => {
+  register: async (dto: IRegisterDto): Promise<{ message: string }> => {
     const existing = await userRepository.findByEmail(dto.email);
     if (existing?.emailVerified) throw new AppError('Email already in use', 409);
 
@@ -79,7 +89,10 @@ export const authService = {
 
     await verificationRepository.deleteByUserId(userId);
     const verification = await verificationRepository.create(userId);
-    await emailService.sendVerificationEmail(dto.email, dto.name, verification.token);
+    // An invitation to this address rides along in the verification link (an invitation to another address
+    // is ignored, and the answer does not say so). Verifying still takes the link and the password.
+    const invitation = await openInvitationFor(dto.invitationToken, dto.email);
+    await emailService.sendVerificationEmail(dto.email, dto.name, verification.token, invitation?.token);
 
     return { message: 'Te enviamos un correo de verificación. Revisa tu bandeja de entrada.' };
   },
@@ -127,7 +140,7 @@ export const authService = {
     if (sid) getIo()?.in(`session:${sid}`).disconnectSockets(true);
   },
 
-  verifyEmail: async (token: string, password: string): Promise<IAuthResponse> => {
+  verifyEmail: async (token: string, password: string, invitationToken?: string): Promise<IAuthResponse> => {
     const record = await verificationRepository.findByToken(token);
     if (!record) throw new AppError('El enlace de verificación no es válido.', 400);
     if (record.expiresAt < new Date()) throw new AppError('El enlace de verificación ha expirado. Regístrate de nuevo.', 400);
@@ -153,7 +166,15 @@ export const authService = {
     const tokens = buildTokens(user.id, user.email);
     await userRepository.saveRefreshToken(user.id, tokens.refreshToken, getRefreshExpiry());
 
-    return { user, tokens };
+    // Registered through an invitation: the address is now proven, so they join that project. One that can no
+    // longer be accepted (cancelled, expired, for another address) does not stop the account from activating.
+    const projectId = invitationToken
+      ? await projectService.acceptInvitation(invitationToken, user.id).then((joined) => joined.projectId, () => undefined)
+      : undefined;
+    // Other invitations to the address wait in the notifications.
+    await projectService.notifyPendingInvitations(user.id, user.email);
+
+    return { user, tokens, ...(projectId && { projectId }) };
   },
 
   /**
@@ -227,6 +248,8 @@ export const authService = {
     avatarUrl:     string | null;
   }): Promise<IAuthResponse> => {
     let user = await userRepository.findByProviderId(dto.provider, dto.providerId);
+    // A new account, or one whose address the provider has just proven: invitations to it may be waiting.
+    let activated = false;
 
     if (!user) {
       // A new link is made through the address, so it must be one the provider has verified.
@@ -245,10 +268,14 @@ export const authService = {
         user = await userRepository.linkOAuthProvider(existing.id, dto.provider, dto.providerId, existing.avatarUrl ? null : dto.avatarUrl,
           unverified ? { dropPassword: true, name: dto.name } : {});
         if (unverified) await verificationRepository.deleteByUserId(existing.id);
+        activated = unverified;
       } else {
         user = await userRepository.createOAuth(dto);
+        activated = true;
       }
     }
+
+    if (activated) await projectService.notifyPendingInvitations(user.id, user.email);
 
     const tokens = buildTokens(user.id, user.email);
     await userRepository.saveRefreshToken(user.id, tokens.refreshToken, getRefreshExpiry());

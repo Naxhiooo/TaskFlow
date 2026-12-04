@@ -3,11 +3,12 @@ import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../../auth/services/auth.service';
 import { ProfileService } from '../../services/profile.service';
 import { InitialsPipe } from '../../../../shared/pipes/initials.pipe';
+import { NotificationSettingsComponent } from '../../components/notification-settings/notification-settings.component';
 
 @Component({
   selector: 'app-profile',
   standalone: true,
-  imports: [FormsModule, InitialsPipe],
+  imports: [FormsModule, InitialsPipe, NotificationSettingsComponent],
   templateUrl: './profile.component.html',
 })
 export class ProfileComponent {

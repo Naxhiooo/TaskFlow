@@ -35,8 +35,22 @@ export const projectController = {
 
   delete: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      await projectService.delete(req.params['projectId']);
-      sendSuccess(res, null, 'Project deleted');
+      const archived = await projectService.delete(req.params['projectId'], req.auth!.sub, req.body.confirmName);
+      sendSuccess(res, archived, 'Project archived');
+    } catch (err) { next(err); }
+  },
+
+  restore: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const project = await projectService.restore(req.params['projectId'], req.auth!.sub);
+      sendSuccess(res, project, 'Project restored');
+    } catch (err) { next(err); }
+  },
+
+  getArchived: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const projects = await projectService.getArchived(req.auth!.sub);
+      sendSuccess(res, projects, 'Archived projects');
     } catch (err) { next(err); }
   },
 
@@ -58,6 +72,34 @@ export const projectController = {
     try {
       const invitation = await projectService.resendInvitation(req.params['projectId'], req.auth!.sub, req.params['invitationId']);
       sendSuccess(res, invitation, 'Invitation sent again');
+    } catch (err) { next(err); }
+  },
+
+  changeMemberRole: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const member = await projectService.changeMemberRole(req.params['projectId'], req.auth!.sub, req.params['userId'], req.body.role);
+      sendSuccess(res, member, 'Member role changed');
+    } catch (err) { next(err); }
+  },
+
+  transferOwnership: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      await projectService.transferOwnership(req.params['projectId'], req.auth!.sub, req.body.userId);
+      sendSuccess(res, null, 'Ownership transferred');
+    } catch (err) { next(err); }
+  },
+
+  leave: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      await projectService.leave(req.params['projectId'], req.auth!.sub);
+      sendSuccess(res, null, 'Left the project');
+    } catch (err) { next(err); }
+  },
+
+  previewInvitation: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const invitation = await projectService.previewInvitation(req.body.token);
+      sendSuccess(res, invitation, 'Invitation');
     } catch (err) { next(err); }
   },
 

@@ -1,11 +1,20 @@
 <div class="member-list">
   <div class="section-header">
     <h2>Miembros del proyecto</h2>
+    @if (myRole() && myRole() !== 'OWNER') {
+      <button type="button" class="btn btn-ghost btn-sm" [disabled]="busyMember() !== null" (click)="leave()">Salir del proyecto</button>
+    }
   </div>
 
   @if (canManageMembers()) {
   <form [formGroup]="inviteForm" (ngSubmit)="invite()" class="invite-form">
-    <input type="email" formControlName="email" placeholder="Invitar por email" />
+    <input type="email" formControlName="email" placeholder="Invitar por email (tenga cuenta o no)" />
+    @if (canInviteAdmins()) {
+      <select formControlName="role" class="filter-select" aria-label="Rol de la invitación">
+        <option value="MEMBER">Como miembro</option>
+        <option value="ADMIN">Como administrador</option>
+      </select>
+    }
     <button type="submit" class="btn btn-primary" [disabled]="inviteForm.invalid || inviteLoading()">
       {{ inviteLoading() ? 'Enviando...' : 'Invitar' }}
     </button>
@@ -24,12 +33,22 @@
       <li class="member-item">
         <div class="member-avatar">{{ member.user?.name | initials }}</div>
         <div class="member-info">
-          <span class="member-name">{{ member.user?.name }}</span>
+          <span class="member-name">{{ member.user?.name }}{{ isMe(member) ? ' (tú)' : '' }}</span>
           <span class="member-email">{{ member.user?.email }}</span>
         </div>
-        <span class="member-role role--{{ member.role | lowercase }}">{{ member.role }}</span>
-        @if (canManageMembers() && member.role !== 'OWNER') {
-          <button class="btn-icon danger" (click)="remove(member.userId, member.user?.name ?? '')" title="Remover">✕</button>
+        @if (canChangeRoles() && member.role !== 'OWNER') {
+          <select class="member-role-select" [value]="member.role" [disabled]="busyMember() === member.userId"
+            [attr.aria-label]="'Rol de ' + (member.user?.name ?? '')" (change)="changeRole(member, $event)">
+            <option value="MEMBER">{{ roleLabels.MEMBER }}</option>
+            <option value="ADMIN">{{ roleLabels.ADMIN }}</option>
+          </select>
+          <button type="button" class="btn-icon" [disabled]="busyMember() === member.userId" (click)="transfer(member)"
+            [title]="'Hacer dueño a ' + (member.user?.name ?? '')" [attr.aria-label]="'Transferir la propiedad a ' + (member.user?.name ?? '')">♛</button>
+        } @else {
+          <span class="member-role role--{{ member.role | lowercase }}">{{ roleLabels[member.role] }}</span>
+        }
+        @if (canRemove(member)) {
+          <button class="btn-icon danger" (click)="remove(member)" title="Remover" [attr.aria-label]="'Remover a ' + (member.user?.name ?? '')">✕</button>
         }
       </li>
     }
@@ -39,7 +58,7 @@
         <div class="member-avatar member-avatar--pending">?</div>
         <div class="member-info">
           <span class="member-name">{{ invite.email }}</span>
-          <span class="member-email">{{ expiryLabel(invite) }}</span>
+          <span class="member-email">{{ expiryLabel(invite) }} · {{ roleLabels[invite.role] }}</span>
         </div>
         <span class="member-role role--pending">{{ isExpired(invite) ? 'VENCIDA' : 'PENDIENTE' }}</span>
         @if (canManageInvite(invite)) {
@@ -51,4 +70,8 @@
       </li>
     }
   </ul>
+
+  @if (myRole() === 'OWNER') {
+    <p class="member-hint">Eres el dueño: para salir del proyecto, primero transfiere la propiedad con ♛ a otro miembro.</p>
+  }
 </div>

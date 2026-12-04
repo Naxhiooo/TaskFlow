@@ -8,6 +8,9 @@ import { Role } from '@prisma/client';
 import app from '../app';
 import { prisma } from '../config/database.config';
 import { signAccessToken } from '../utils/jwt.utils';
+import { emailService } from '../services/email.service';
+import { purgeArchived } from '../jobs/purge-archived.job';
+import { sendDueReminders } from '../jobs/due-reminders.job';
 
 // ── Mocks ──────────────────────────────────────────────────────────────
 jest.mock('../repositories/activity.repository', () => ({
@@ -16,6 +19,8 @@ jest.mock('../repositories/activity.repository', () => ({
     findByProject:         jest.fn().mockResolvedValue([]),
     countByProject:        jest.fn().mockResolvedValue(0),
     completedTaskIdsSince: jest.fn().mockResolvedValue([]),
+    taskFlowSince:         jest.fn().mockResolvedValue([]),
+    deleteForProject:      jest.fn().mockResolvedValue({ deletedCount: 0 }),
   },
 }));
 jest.mock('../services/email.service', () => ({
@@ -24,6 +29,7 @@ jest.mock('../services/email.service', () => ({
     sendInvitationEmail:    jest.fn().mockResolvedValue(undefined),
     sendVerificationEmail:  jest.fn().mockResolvedValue(undefined),
     sendPasswordResetEmail: jest.fn().mockResolvedValue(undefined),
+    sendDueDigest:          jest.fn().mockResolvedValue(undefined),
   },
 }));
 
@@ -71,6 +77,8 @@ runs('project access, end to end', () => {
     ids.projectA = await project('a', [['owner', Role.OWNER], ['admin', Role.ADMIN], ['member', Role.MEMBER], ['extra', Role.MEMBER]]);
     ids.projectB = await project('b', [['stranger', Role.OWNER]]);
     ids.projectC = await project('c', [['owner', Role.OWNER], ['admin', Role.ADMIN]]);
+    // For roles, ownership and leaving: 'extra' is an ADMIN here.
+    ids.projectD = await project('d', [['owner', Role.OWNER], ['admin', Role.ADMIN], ['member', Role.MEMBER], ['extra', Role.ADMIN]]);
 
     const task = async (projectId: string, creator: Who, title: string) =>
       (await prisma.task.create({ data: { title, projectId, creatorId: users[creator].id } })).id;
@@ -223,15 +231,288 @@ runs('project access, end to end', () => {
     });
   });
 
+  describe('the permission table', () => {
+    it.each([
+      ['PATCH',  '/projects/:projectA/labels/:labelA', { name: 'Renombrada', color: '#000000' }],
+      ['DELETE', '/projects/:projectA/labels/:labelA'],
+      ['PATCH',  '/projects/:projectD/members/:extraId', { role: 'MEMBER' }],
+    ])('a MEMBER gets 403: %s %s', async (method, template, ...body: unknown[]) => {
+      expect(await call('member', method, template, body[0])).toBe(403);
+    });
+
+    it('a MEMBER cannot hand the project over', async () => {
+      expect(await call('member', 'POST', '/projects/:projectD/transfer', { userId: users.member.id })).toBe(403);
+    });
+
+    it('a MEMBER creates labels', async () => {
+      expect(await call('member', 'POST', '/projects/:projectA/labels', { name: `${TAG} nueva`, color: '#123456' })).toBe(201);
+    });
+
+    it('an ADMIN renames labels, but neither changes roles, nor removes another ADMIN, nor hands the project over', async () => {
+      expect(await call('admin', 'PATCH', '/projects/:projectA/labels/:labelA', { name: 'A', color: '#111111' })).toBe(200);
+      expect(await call('admin', 'PATCH', '/projects/:projectD/members/:memberId', { role: 'ADMIN' })).toBe(403);
+      expect(await call('admin', 'DELETE', '/projects/:projectD/members/:extraId')).toBe(403);
+      expect(await call('admin', 'POST', '/projects/:projectD/transfer', { userId: users.member.id })).toBe(403);
+      expect((await prisma.projectMember.findMany({ where: { projectId: ids.projectD }, orderBy: { role: 'asc' } })).map((m) => m.role).sort())
+        .toEqual(['ADMIN', 'ADMIN', 'MEMBER', 'OWNER']);
+    });
+
+    it('a MEMBER cannot delete someone else\'s comment; an ADMIN can', async () => {
+      const comment = await prisma.comment.create({ data: { taskId: ids.ownerTask, authorId: users.owner.id, content: 'Para moderar' } });
+      const route = `/projects/:projectA/tasks/:ownerTask/comments/${comment.id}`;
+
+      expect(await call('member', 'DELETE', route)).toBe(403);
+      expect(await call('admin', 'DELETE', route)).toBe(200);
+      expect(await prisma.comment.findUnique({ where: { id: comment.id } })).toBeNull();
+    });
+  });
+
+  describe('roles, ownership and leaving', () => {
+    const roleIn = async (who: Who) =>
+      (await prisma.projectMember.findUnique({ where: { projectId_userId: { projectId: ids.projectD, userId: users[who].id } } }))?.role;
+
+    it('the owner makes a MEMBER an ADMIN, and removes an ADMIN', async () => {
+      expect(await call('owner', 'PATCH', '/projects/:projectD/members/:memberId', { role: 'ADMIN' })).toBe(200);
+      expect(await roleIn('member')).toBe('ADMIN');
+      expect(await call('owner', 'PATCH', '/projects/:projectD/members/:memberId', { role: 'MEMBER' })).toBe(200);
+      expect(await call('owner', 'DELETE', '/projects/:projectD/members/:extraId')).toBe(200);
+      expect(await roleIn('extra')).toBeUndefined();
+    });
+
+    it('the owner cannot leave, hands the project over, stays as ADMIN and can then leave', async () => {
+      expect(await call('owner', 'POST', '/projects/:projectD/leave')).toBe(400);
+
+      expect(await call('owner', 'POST', '/projects/:projectD/transfer', { userId: users.admin.id })).toBe(200);
+      expect(await roleIn('admin')).toBe('OWNER');
+      expect(await roleIn('owner')).toBe('ADMIN');
+      expect(await prisma.projectMember.count({ where: { projectId: ids.projectD, role: 'OWNER' } })).toBe(1);
+
+      expect(await call('owner', 'POST', '/projects/:projectD/leave')).toBe(200);
+      expect(await roleIn('owner')).toBeUndefined();
+      expect(await call('admin', 'POST', '/projects/:projectD/leave')).toBe(400);
+    });
+  });
+
+  describe('inviting an address without an account', () => {
+    const NEWCOMER = `${TAG}-nadie@example.test`;
+    const invite = async (email: string) => {
+      const res = await fetch(`${base}/api/v1/projects/${ids.projectD}/members`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${users.admin.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      return { status: res.status, body: (await res.json()) as { data: Record<string, unknown> } };
+    };
+    const post = async (route: string, body: unknown) => {
+      const res = await fetch(`${base}/api/v1${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      return { status: res.status, body: (await res.json()) as { data: Record<string, unknown> | null } };
+    };
+
+    it('answers exactly as for an address with an account', async () => {
+      const withAccount = await invite(users.stranger.email);
+      const withoutAccount = await invite(NEWCOMER);
+
+      expect([withAccount.status, withoutAccount.status]).toEqual([201, 201]);
+      expect(Object.keys(withoutAccount.body.data).sort()).toEqual(Object.keys(withAccount.body.data).sort());
+      expect(withoutAccount.body.data).not.toHaveProperty('token');
+      const [, , , , options] = (emailService.sendInvitationEmail as jest.Mock).mock.calls.at(-1)!;
+      expect(options).toEqual({ hasAccount: false });
+    });
+
+    it('shows the invitation behind a link, and nothing for an unknown one', async () => {
+      const { token } = (await prisma.projectInvitation.findFirst({ where: { email: NEWCOMER, projectId: ids.projectD } }))!;
+
+      const preview = await post('/invitations/preview', { token });
+      expect(preview.status).toBe(200);
+      expect(preview.body.data).toEqual({ email: NEWCOMER, projectName: 'd', role: 'MEMBER', expired: false });
+      expect((await post('/invitations/preview', { token: 'f'.repeat(64) })).status).toBe(404);
+    });
+
+    it('joins the project when the new account verifies its address, with the link and the password', async () => {
+      const { token: invitationToken } = (await prisma.projectInvitation.findFirst({ where: { email: NEWCOMER, projectId: ids.projectD } }))!;
+
+      const registered = await post('/auth/register', { name: 'ZZ nadie', email: NEWCOMER, password: 'Propia-1234', invitationToken });
+      expect(registered.status).toBe(201);
+      const [, , verificationToken, carried] = (emailService.sendVerificationEmail as jest.Mock).mock.calls.at(-1)!;
+      expect(carried).toBe(invitationToken);
+
+      expect((await post('/auth/verify-email', { token: verificationToken, password: 'Otra-clave-1', invitationToken })).status).toBe(400);
+      const verified = await post('/auth/verify-email', { token: verificationToken, password: 'Propia-1234', invitationToken });
+
+      expect(verified.status).toBe(200);
+      expect(verified.body.data).toMatchObject({ projectId: ids.projectD });
+      const user = await prisma.user.findUnique({ where: { email: NEWCOMER } });
+      expect(await prisma.projectMember.findUnique({ where: { projectId_userId: { projectId: ids.projectD, userId: user!.id } } }))
+        .toMatchObject({ role: 'MEMBER' });
+      expect((await prisma.projectInvitation.findFirst({ where: { email: NEWCOMER } }))?.status).toBe('ACCEPTED');
+    });
+  });
+
+  describe('deleting a task', () => {
+    it('archives it: it disappears, and whoever could delete it can restore it', async () => {
+      const task = await prisma.task.create({ data: { title: `${TAG} borrable`, projectId: ids.projectA, creatorId: users.member.id } });
+      const route = `/projects/:projectA/tasks/${task.id}`;
+
+      expect(await call('member', 'DELETE', route)).toBe(200);
+      expect(await call('member', 'GET', route)).toBe(404);
+      expect((await prisma.task.findUnique({ where: { id: task.id } }))?.archivedAt).not.toBeNull();
+
+      expect(await call('extra', 'POST', `${route}/restore`)).toBe(403);
+      expect(await call('member', 'POST', `${route}/restore`)).toBe(200);
+      expect(await call('member', 'GET', route)).toBe(200);
+      expect(await call('member', 'POST', `${route}/restore`)).toBe(404);
+    });
+  });
+
+  describe('due-date reminders', () => {
+    const route = '/users/me/notification-preferences';
+    const request = async (who: Who, method: string, body?: unknown) => {
+      const res = await fetch(`${base}/api/v1${route}`, {
+        method,
+        headers: { Authorization: `Bearer ${users[who].token}`, 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      return { status: res.status, body: (await res.json()) as { data: { types: Array<{ type: string; inApp: boolean; email: boolean | null }>; mutedProjectIds: string[] } } };
+    };
+
+    it('saves each person\'s settings, and mutes only their own projects', async () => {
+      const saved = await request('member', 'PUT', {
+        types: [{ type: 'comment.created', inApp: false }], mutedProjectIds: [ids.projectB, ids.projectA],
+      });
+
+      expect(saved.status).toBe(200);
+      expect(saved.body.data.types.find((t) => t.type === 'comment.created')).toEqual({ type: 'comment.created', inApp: false, email: null });
+      expect(saved.body.data.mutedProjectIds).toEqual([ids.projectA]);
+
+      const unmuted = await request('member', 'PUT', { mutedProjectIds: [] });
+      expect(unmuted.body.data.mutedProjectIds).toEqual([]);
+    });
+
+    it('reminds each assignee once, also when the job runs twice, and nothing from a muted project', async () => {
+      const today = new Date().toISOString().slice(0, 10);
+      const due = await prisma.task.create({ data: {
+        title: `${TAG} vence hoy`, projectId: ids.projectA, creatorId: users.owner.id, dueDate: new Date(`${today}T00:00:00Z`),
+        assignees: { create: [{ userId: users.member.id }, { userId: users.admin.id }] },
+      } });
+      await request('admin', 'PUT', { mutedProjectIds: [ids.projectA] });
+
+      await sendDueReminders(new Date(`${today}T12:00:00Z`));
+      await sendDueReminders(new Date(`${today}T12:00:00Z`));
+
+      const reminded = await prisma.notification.findMany({ where: { taskId: due.id, type: 'task.due' } });
+      expect(reminded.map((n) => n.userId)).toEqual([users.member.id]);
+      expect(await prisma.taskReminder.count({ where: { taskId: due.id } })).toBe(1);
+      const digests = (emailService.sendDueDigest as jest.Mock).mock.calls.filter(([to]) => to === users.member.email);
+      expect(digests).toHaveLength(1);
+      expect(digests[0][2]).toEqual(expect.arrayContaining([expect.objectContaining({ taskId: due.id, kind: 'due_today' })]));
+
+      // Out of the way of the other tests ("my tasks" lists the member's open tasks).
+      await prisma.task.delete({ where: { id: due.id } });
+      await request('admin', 'PUT', { mutedProjectIds: [] });
+    });
+  });
+
+  describe('searching the tasks of a project', () => {
+    const titles = async (search: string) => {
+      const res = await fetch(`${base}/api/v1/projects/${ids.projectB}/tasks?search=${encodeURIComponent(search)}`, {
+        headers: { Authorization: `Bearer ${users.stranger.token}` },
+      });
+      return ((await res.json()) as { data: Array<{ title: string }> }).data.map((t) => t.title).sort();
+    };
+
+    beforeAll(async () => {
+      const task = (title: string, description: string | null = null) =>
+        prisma.task.create({ data: { title, description, projectId: ids.projectB, creatorId: users.stranger.id } });
+      await task('Diseño del login');
+      await task('Pagos con tarjeta', 'Revisar el DISEÑO del formulario');
+      await task('50% hecho');
+      await task('Avance 50');
+    });
+
+    it('ignores case and accents, in the title and in the description', async () => {
+      expect(await titles('diseno')).toEqual(['Diseño del login', 'Pagos con tarjeta']);
+      expect(await titles('DISEÑO')).toEqual(['Diseño del login', 'Pagos con tarjeta']);
+    });
+
+    it('needs every word, anywhere', async () => {
+      expect(await titles('login diseno')).toEqual(['Diseño del login']);
+      expect(await titles('diseno inexistente')).toEqual([]);
+    });
+
+    it('takes % and _ literally', async () => {
+      expect(await titles('50%')).toEqual(['50% hecho']);
+      expect(await titles('_')).toEqual([]);
+    });
+  });
+
+  describe('"my tasks"', () => {
+    it('lists the open tasks assigned to the user, soonest due first, only in projects they are a member of', async () => {
+      const assigned = (title: string, fields: Record<string, unknown> = {}) => prisma.task.create({
+        data: { title: `${TAG} ${title}`, projectId: ids.projectA, creatorId: users.owner.id, assignees: { create: { userId: users.member.id } }, ...fields },
+      });
+      const withDate = await assigned('con fecha', { dueDate: new Date('2026-12-10T00:00:00Z') });
+      await assigned('terminada', { status: 'DONE' });
+      await prisma.taskAssignee.createMany({ data: [
+        { taskId: ids.memberTask, userId: users.member.id },
+        // A project the member is not in (data from before assignments were checked).
+        { taskId: ids.taskB, userId: users.member.id },
+      ] });
+
+      const res = await fetch(`${base}/api/v1/tasks?assignee=me`, { headers: { Authorization: `Bearer ${users.member.token}` } });
+      const body = (await res.json()) as { data: Array<{ id: string; project: { id: string } }> };
+
+      expect(res.status).toBe(200);
+      expect(body.data.map((t) => t.id)).toEqual([withDate.id, ids.memberTask]);
+      expect(body.data[0].project.id).toBe(ids.projectA);
+    });
+
+    it('answers 422 to anything but assignee=me', async () => {
+      expect(await call('member', 'GET', '/tasks')).toBe(422);
+      expect(await call('member', 'GET', `/tasks?assignee=${users.owner.id}`)).toBe(422);
+    });
+  });
+
   describe('the OWNER', () => {
     it('can invite an ADMIN', async () => {
       expect(await call('owner', 'POST', '/projects/:projectA/members', { email: `${TAG}-stranger@example.test`, role: 'ADMIN' })).toBe(201);
     });
 
-    it('can delete the project, and only the owner can', async () => {
-      expect(await call('admin', 'DELETE', '/projects/:projectC')).toBe(403);
-      expect(OK).toContain(await call('owner', 'DELETE', '/projects/:projectC'));
+    it('deletes the project, only typing its name, and only the owner can: it is archived', async () => {
+      expect(await call('admin', 'DELETE', '/projects/:projectC', { confirmName: 'c' })).toBe(403);
+      expect(await call('owner', 'DELETE', '/projects/:projectC', { confirmName: 'otro' })).toBe(400);
+      expect(await call('owner', 'DELETE', '/projects/:projectC', {})).toBe(422);
+      expect(OK).toContain(await call('owner', 'DELETE', '/projects/:projectC', { confirmName: 'c' }));
+
+      expect((await prisma.project.findUnique({ where: { id: ids.projectC } }))?.archivedAt).not.toBeNull();
+      expect(await call('owner', 'GET', '/projects/:projectC')).toBe(404);
+      expect(await call('admin', 'GET', '/projects/:projectC/tasks')).toBe(404);
+    });
+
+    it('restores the deleted project, and only the owner can', async () => {
+      const list = async (who: Who, route: string) => {
+        const res = await fetch(`${base}/api/v1${route}`, { headers: { Authorization: `Bearer ${users[who].token}` } });
+        return ((await res.json()) as { data: Array<{ id: string }> }).data.map((p) => p.id);
+      };
+      expect(await list('owner', '/projects/archived')).toContain(ids.projectC);
+      expect(await list('owner', '/projects')).not.toContain(ids.projectC);
+
+      expect(await call('admin', 'POST', '/projects/:projectC/restore')).toBe(403);
+      expect(OK).toContain(await call('owner', 'POST', '/projects/:projectC/restore'));
+      expect(await call('admin', 'GET', '/projects/:projectC')).toBe(200);
+      expect(await list('owner', '/projects')).toContain(ids.projectC);
+    });
+
+    it('the daily purge removes for good what was deleted more than 30 days ago, and nothing newer', async () => {
+      expect(OK).toContain(await call('owner', 'DELETE', '/projects/:projectC', { confirmName: 'c' }));
+      const taskInB = await prisma.task.create({ data: { title: `${TAG} vieja`, projectId: ids.projectB, creatorId: users.stranger.id, archivedAt: new Date() } });
+
+      await purgeArchived(new Date(Date.now() + 29 * 24 * 60 * 60 * 1000));
+      expect(await prisma.project.findUnique({ where: { id: ids.projectC } })).not.toBeNull();
+
+      await purgeArchived(new Date(Date.now() + 31 * 24 * 60 * 60 * 1000));
       expect(await prisma.project.findUnique({ where: { id: ids.projectC } })).toBeNull();
+      expect(await prisma.task.findUnique({ where: { id: taskInB.id } })).toBeNull();
+      expect(await prisma.project.findUnique({ where: { id: ids.projectB } })).not.toBeNull();
     });
   });
 });

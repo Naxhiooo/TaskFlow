@@ -28,6 +28,18 @@ export const notificationRepository = {
   markAllRead: (userId: string) =>
     prisma.notification.updateMany({ where: { userId, read: false }, data: { read: true } }),
 
+  /** A purged project's notifications, and those of purged tasks. */
+  deleteForProject: (projectId: string) =>
+    prisma.notification.deleteMany({ where: { projectId } }),
+
+  deleteForTasks: (taskIds: string[]) =>
+    prisma.notification.deleteMany({ where: { taskId: { in: taskIds } } }),
+
+  existsForInvitation: async (invitationId: string): Promise<boolean> =>
+    (await prisma.notification.count({
+      where: { type: 'project.invited', metadata: { path: ['invitationId'], equals: invitationId } },
+    })) > 0,
+
   /** The invitee's notification of an invitation that was cancelled. */
   deleteForInvitation: (invitationId: string) =>
     prisma.notification.deleteMany({

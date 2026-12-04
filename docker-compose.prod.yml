@@ -46,6 +46,9 @@ services:
       RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-600}
       AUTH_RATE_LIMIT_MAX: ${AUTH_RATE_LIMIT_MAX:-10}
       LOGIN_IP_RATE_LIMIT_MAX: ${LOGIN_IP_RATE_LIMIT_MAX:-100}
+      JOBS_ENABLED: ${JOBS_ENABLED:-true}
+      JOBS_TIME_ZONE: ${JOBS_TIME_ZONE:-UTC}
+      JOBS_HOUR: ${JOBS_HOUR:-8}
     volumes:
       - uploads:/app/uploads
     depends_on:

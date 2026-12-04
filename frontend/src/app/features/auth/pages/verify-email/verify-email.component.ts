@@ -4,6 +4,7 @@ import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angula
 import { HttpErrorResponse } from '@angular/common/http';
 import { AuthService } from '../../services/auth.service';
 import { parseApiError } from '../../../../shared/utils/api-error.utils';
+import { invitationFromFragment } from '../../utils/invitation-link';
 
 // Activating an account takes the link from the email and the password chosen at registration: the link
 // alone only proves access to the inbox, not that this person chose the account's password.
@@ -20,6 +21,8 @@ export class VerifyEmailComponent implements OnInit {
 
   readonly form: FormGroup;
   private token = '';
+  /** Registered through an invitation (the link carries it): activating the account joins its project. */
+  private invitationToken: string | null = null;
 
   constructor(
     private route: ActivatedRoute,
@@ -31,7 +34,12 @@ export class VerifyEmailComponent implements OnInit {
 
   ngOnInit(): void {
     this.token = this.route.snapshot.queryParams['token'] ?? '';
+    this.invitationToken = invitationFromFragment(this.route.snapshot.fragment);
     if (!this.token) this.status.set('invalid');
+  }
+
+  get joinsProject(): boolean {
+    return !!this.invitationToken;
   }
 
   submit(): void {
@@ -39,8 +47,8 @@ export class VerifyEmailComponent implements OnInit {
     this.loading.set(true);
     this.error.set('');
 
-    // On success the auth service stores the session and goes to the dashboard.
-    this.auth.verifyEmail(this.token, this.form.value.password).subscribe({
+    // On success the auth service stores the session and opens the project joined, or the dashboard.
+    this.auth.verifyEmail(this.token, this.form.value.password, this.invitationToken ?? undefined).subscribe({
       next: () => {
         this.loading.set(false);
         this.status.set('success');

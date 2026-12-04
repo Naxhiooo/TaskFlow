@@ -5,7 +5,7 @@ import { map, tap, timeout } from 'rxjs';
 import { StorageService } from '../../../core/services/storage.service';
 import { SessionService } from '../../../core/services/session.service';
 import { inlineErrors } from '../../../core/interceptors/error.interceptor';
-import { ILoginRequest, IRegisterRequest, IAuthResponse, IAuthTokens } from '../../../shared/interfaces/auth.interface';
+import { ILoginRequest, IRegisterRequest, IAuthResponse, IAuthTokens, IInvitationPreview } from '../../../shared/interfaces/auth.interface';
 import { IUser } from '../../../shared/interfaces/user.interface';
 import { IApiResponse } from '../../../shared/interfaces/api-response.interface';
 import { environment } from '../../../../environments/environment';
@@ -28,9 +28,18 @@ export class AuthService {
     return this.http.post<IApiResponse<{ message: string }>>(`${this.url}/register`, dto, { context: inlineErrors() });
   }
 
-  verifyEmail(token: string, password: string) {
-    return this.http.post<IApiResponse<IAuthResponse>>(`${this.url}/verify-email`, { token, password }, { context: inlineErrors() }).pipe(
-      tap((res) => this.handleAuthResponse(res.data!))
+  /** With the invitation that came in the link, verifying joins its project, which opens next. */
+  verifyEmail(token: string, password: string, invitationToken?: string) {
+    const body = { token, password, ...(invitationToken && { invitationToken }) };
+    return this.http.post<IApiResponse<IAuthResponse>>(`${this.url}/verify-email`, body, { context: inlineErrors() }).pipe(
+      tap((res) => this.handleAuthResponse(res.data!, res.data!.projectId ? `/projects/${res.data!.projectId}` : undefined))
+    );
+  }
+
+  /** The project and address of an invitation link, before signing up (no session needed). */
+  previewInvitation(token: string) {
+    return this.http.post<IApiResponse<IInvitationPreview>>(`${environment.apiUrl}/invitations/preview`, { token }, { context: inlineErrors() }).pipe(
+      map((res) => res.data!)
     );
   }
 
@@ -81,12 +90,13 @@ export class AuthService {
     return !!this.storage.getAccessToken();
   }
 
-  private handleAuthResponse(data: IAuthResponse): void {
+  /** `landing`: where this sign-in must lead (a project just joined), before any page the user was sent from. */
+  private handleAuthResponse(data: IAuthResponse, landing?: string): void {
     this.storage.setTokens(data.tokens.accessToken, data.tokens.refreshToken);
     this.currentUser.set(data.user);
     this.session.start();
     const returnUrl = sessionStorage.getItem('returnUrl');
     sessionStorage.removeItem('returnUrl');
-    this.router.navigateByUrl(returnUrl ?? '/dashboard');
+    this.router.navigateByUrl(landing ?? returnUrl ?? '/dashboard');
   }
 }

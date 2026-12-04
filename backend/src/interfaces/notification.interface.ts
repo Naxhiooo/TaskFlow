@@ -1,4 +1,6 @@
-export type NotificationType = 'task.assigned' | 'comment.created' | 'comment.mention' | 'member.joined' | 'project.invited';
+export type NotificationType =
+  | 'task.assigned' | 'comment.created' | 'comment.mention' | 'member.joined' | 'project.invited'
+  | 'member.role_changed' | 'project.transferred' | 'task.due';
 
 export interface INotification {
   id:        string;
@@ -11,6 +13,8 @@ export interface INotification {
   taskId:    string | null;
   metadata:  Record<string, unknown> | null;
   createdAt: Date;
+  /** The project's name, while the user is a member of it (an invitation: the project they were invited to). */
+  projectName?: string | null;
 }
 
 export interface ICreateNotificationDto {

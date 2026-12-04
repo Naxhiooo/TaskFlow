@@ -61,6 +61,24 @@
       }
     </div>
   }
+
+  @if (projectService.archived().length) {
+    <section class="section archived-projects">
+      <h2 class="section-title">Archivados</h2>
+      <p class="archived-hint">Proyectos que eliminaste: nadie más los ve, y se borran para siempre en la fecha indicada.</p>
+      <ul class="archived-list">
+        @for (project of projectService.archived(); track project.id) {
+          <li class="archived-item">
+            <div class="archived-info">
+              <span class="archived-name">{{ project.name }}</span>
+              <span class="archived-date">Se borra el {{ purgeDay(project) }}</span>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" (click)="restore(project)">Restaurar</button>
+          </li>
+        }
+      </ul>
+    </section>
+  }
 </div>
 
 @if (showModal()) {

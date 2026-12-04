@@ -42,7 +42,7 @@ jest.mock('../routes/stats.routes',        () => ({ __esModule: true, default: j
 // Each controller handler answers 200 with the body it received.
 jest.mock('../controllers/task.controller', () => {
   const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
-  return { taskController: { getAll: ok(), getById: ok(), create: ok(), update: ok(), delete: ok() } };
+  return { taskController: { getAll: ok(), getMine: ok(), getById: ok(), create: ok(), update: ok(), delete: ok(), restore: ok() } };
 });
 jest.mock('../controllers/comment.controller', () => {
   const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
@@ -58,6 +58,7 @@ jest.mock('../controllers/project.controller', () => {
   const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
   return {
     projectController: {
+      changeMemberRole: ok(), transferOwnership: ok(), leave: ok(), previewInvitation: ok(), restore: ok(), getArchived: ok(),
       getAll: ok(), getById: ok(), create: ok(), update: ok(), delete: ok(), inviteMember: ok(), cancelInvitation: ok(), resendInvitation: ok(), removeMember: ok(),
       acceptInvitation: ok(), declineInvitation: ok(), acceptInvitationById: ok(), declineInvitationById: ok(),
     },
@@ -140,7 +141,7 @@ describe('routes that take a :taskId', () => {
     const res = await send(method, path, { json: { title: 'x', content: 'x' } });
 
     expect(res.status).toBe(404);
-    expect(findTask).toHaveBeenCalledWith(expect.objectContaining({ where: { id: TASK, projectId: PROJECT } }));
+    expect(findTask).toHaveBeenCalledWith(expect.objectContaining({ where: { id: TASK, projectId: PROJECT, archivedAt: null } }));
     handlers().forEach((handler) => expect(handler).not.toHaveBeenCalled());
   });
 

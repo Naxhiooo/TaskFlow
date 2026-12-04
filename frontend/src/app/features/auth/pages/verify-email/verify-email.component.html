@@ -2,7 +2,7 @@
   @if (status() === 'success') {
     <div class="verify-icon">✅</div>
     <h1 class="auth-title">¡Cuenta verificada!</h1>
-    <p class="auth-subtitle">Redirigiendo al dashboard...</p>
+    <p class="auth-subtitle">{{ joinsProject ? 'Entrando al proyecto...' : 'Redirigiendo al dashboard...' }}</p>
   }
 
   @if (status() === 'invalid') {
@@ -18,7 +18,10 @@
 
   @if (status() === 'form') {
     <h1 class="auth-title">Activa tu cuenta</h1>
-    <p class="auth-subtitle">Ingresa la contraseña que elegiste al registrarte.</p>
+    <p class="auth-subtitle">
+      Ingresa la contraseña que elegiste al registrarte.
+      @if (joinsProject) { Al activarla entrarás al proyecto al que te invitaron. }
+    </p>
 
     <form [formGroup]="form" (ngSubmit)="submit()" class="auth-form" novalidate>
       @if (error()) {

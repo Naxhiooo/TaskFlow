@@ -1,11 +1,19 @@
 @if (dialog.state(); as s) {
   <div class="modal-overlay" (click)="dialog.respond(false)">
-    <div class="modal confirm-modal" (click)="$event.stopPropagation()">
+    <div class="modal confirm-modal" role="dialog" aria-modal="true" [attr.aria-label]="s.title" (click)="$event.stopPropagation()">
       <div class="modal-header">
         <h2>{{ s.title }}</h2>
       </div>
       <div class="modal-body confirm-modal-body">
         <p>{{ s.message }}</p>
+        @if (s.requireText !== undefined) {
+          <div class="form-group confirm-require">
+            <label for="confirm-require-text">Escribe <strong>{{ s.requireText }}</strong> para confirmar</label>
+            <input id="confirm-require-text" type="text" autocomplete="off" [value]="dialog.typed()"
+              (input)="dialog.typed.set($any($event.target).value)"
+              (keydown.enter)="dialog.respond(true)" />
+          </div>
+        }
       </div>
       <div class="modal-footer">
         <button class="btn btn-ghost" (click)="dialog.respond(false)">Cancelar</button>
@@ -13,6 +21,7 @@
           class="btn"
           [class.btn-danger]="s.danger !== false"
           [class.btn-primary]="s.danger === false"
+          [disabled]="!dialog.canConfirm()"
           (click)="dialog.respond(true)">
           {{ s.confirmLabel }}
         </button>

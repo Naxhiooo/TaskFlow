@@ -3,6 +3,7 @@ import { labelRepository } from '../repositories/label.repository';
 import { projectRepository } from '../repositories/project.repository';
 import { activityRepository } from '../repositories/activity.repository';
 import { notificationService } from './notification.service';
+import { realtime } from './realtime.service';
 import { userRepository } from '../repositories/user.repository';
 import { AppError } from '../middlewares/error.middleware';
 import { isUuid } from '../utils/id.utils';
@@ -53,6 +54,10 @@ export const taskService = {
   getByProject: (projectId: string, filters?: ITaskFilters) =>
     taskRepository.findByProject(projectId, filters),
 
+  /** "My tasks": what is still open and assigned to the user, across their projects. */
+  getAssignedTo: (userId: string) =>
+    taskRepository.findOpenAssignedTo(userId),
+
   getById: async (id: string, projectId: string) => {
     const task = await taskRepository.findById(id, projectId);
     if (!task) throw new AppError('Task not found', 404);
@@ -67,6 +72,7 @@ export const taskService = {
       assigneeIds: await memberAssignees(dto.assigneeIds, projectId),
     };
     const task = await taskRepository.create(projectId, creatorId, dto);
+    realtime.taskCreated(projectId, task);
     await activityRepository.create({
       action: 'task.created', projectId,
       userId: creatorId, entityId: task.id, entityType: 'task',
@@ -109,6 +115,7 @@ export const taskService = {
       if (!(await taskRepository.findById(id, projectId))) throw new AppError('Task not found', 404);
       throw conflict();
     }
+    realtime.taskUpdated(projectId, updated);
 
     // Detect which fields actually changed
     const changes: Record<string, { from: unknown; to: unknown }> = {};
@@ -161,13 +168,31 @@ export const taskService = {
     return updated;
   },
 
+  /**
+   * Deleting a task archives it: it leaves every board and list, and can be restored (the SPA's "Deshacer") until
+   * the daily purge removes it, ARCHIVE_RETENTION_DAYS later.
+   */
   delete: async (id: string, userId: string, projectId: string) => {
     const task = await taskService.getById(id, projectId);
-    await taskRepository.delete(id, projectId);
+    if (!(await taskRepository.archive(id, projectId))) throw new AppError('Task not found', 404);
+    realtime.taskDeleted(projectId, id);
     await activityRepository.create({
       action: 'task.deleted', projectId,
       userId, entityId: id, entityType: 'task',
       metadata: { title: task.title },
     });
+  },
+
+  /** Brings back a deleted (archived) task, as it was; it returns to every open board. */
+  restore: async (id: string, userId: string, projectId: string) => {
+    if (!(await taskRepository.restore(id, projectId))) throw new AppError('Task not found', 404);
+    const task = await taskService.getById(id, projectId);
+    realtime.taskCreated(projectId, task);
+    await activityRepository.create({
+      action: 'task.restored', projectId,
+      userId, entityId: id, entityType: 'task',
+      metadata: { title: task.title },
+    });
+    return task;
   },
 };

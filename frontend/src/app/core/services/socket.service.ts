@@ -37,6 +37,11 @@ export class SocketService implements OnDestroy {
     return (this.client ??= this.create());
   }
 
+  /** Whether the connection is up right now. */
+  get connected(): boolean {
+    return !!this.client?.connected;
+  }
+
   connect(): void {
     this.wanted = true;
     if (!this.socket.connected) this.socket.connect();

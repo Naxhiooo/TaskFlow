@@ -1,4 +1,4 @@
-import { Component, Input, NgZone, ViewChild, ElementRef, OnDestroy, computed, signal } from '@angular/core';
+import { Component, EventEmitter, Input, NgZone, Output, ViewChild, ElementRef, OnDestroy, computed, model } from '@angular/core';
 import { CdkDragDrop, CdkDragMove, DragDropModule } from '@angular/cdk/drag-drop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ToastService } from '../../../../core/services/toast.service';
@@ -6,13 +6,13 @@ import { isReportedGlobally } from '../../../../core/interceptors/error.intercep
 import { LoadErrorComponent } from '../../../../shared/components/load-error/load-error.component';
 import { TaskService } from '../../services/task.service';
 import { ProjectService } from '../../services/project.service';
-import { AuthService } from '../../../auth/services/auth.service';
 import { TaskCardComponent } from '../task-card/task-card.component';
-import { TaskModalComponent } from '../task-modal/task-modal.component';
 import { KanbanFiltersComponent } from '../kanban-filters/kanban-filters.component';
 import { StatusLabelPipe } from '../../../../shared/pipes/status-label.pipe';
 import { ITask, ITaskFilters, TASK_STATUS_ORDER, TaskStatus } from '../../../../shared/interfaces/task.interface';
 import { IProjectMember } from '../../../../shared/interfaces/project.interface';
+import { localToday } from '../../../../shared/utils/date-only.utils';
+import { matchesFilters } from '../../utils/task-filters';
 
 const SCROLL_ZONE = 80;  // px from edge that activates auto-scroll
 const MAX_SPEED   = 18;  // max px scrolled per animation frame
@@ -20,20 +20,20 @@ const MAX_SPEED   = 18;  // max px scrolled per animation frame
 @Component({
   selector: 'app-kanban-board',
   standalone: true,
-  imports: [DragDropModule, TaskCardComponent, TaskModalComponent, KanbanFiltersComponent, StatusLabelPipe, LoadErrorComponent],
+  imports: [DragDropModule, TaskCardComponent, KanbanFiltersComponent, StatusLabelPipe, LoadErrorComponent],
   templateUrl: './kanban-board.component.html',
 })
 export class KanbanBoardComponent implements OnDestroy {
   @Input() projectId!: string;
+  /** The project's page opens the task modal, which all of its views share. */
+  @Output() openTask = new EventEmitter<ITask>();
+  @Output() newTask  = new EventEmitter<TaskStatus>();
+  /** The filters, which the page keeps: the list shares them. */
+  readonly filters = model<ITaskFilters>({});
 
   @ViewChild('boardRef') boardRef!: ElementRef<HTMLElement>;
 
   readonly columns = TASK_STATUS_ORDER;
-
-  readonly modalOpen          = signal(false);
-  readonly modalTask          = signal<ITask | null>(null);
-  readonly modalDefaultStatus = signal<TaskStatus>('TODO');
-  readonly activeFilters      = signal<ITaskFilters>({});
 
   private dragging    = false;
   private scrollSpeed = 0;
@@ -42,16 +42,9 @@ export class KanbanBoardComponent implements OnDestroy {
   constructor(
     public  taskService:    TaskService,
     public  projectService: ProjectService,
-    private auth:           AuthService,
     private zone:           NgZone,
     private toast:          ToastService,
   ) {}
-
-  get currentUserRole(): 'OWNER' | 'ADMIN' | 'MEMBER' {
-    const uid  = this.auth.currentUser()?.id;
-    const role = this.projectService.selected()?.members?.find((m) => m.userId === uid)?.role;
-    return (role as 'OWNER' | 'ADMIN' | 'MEMBER') ?? 'MEMBER';
-  }
 
   ngOnDestroy(): void {
     this.stopScroll();
@@ -62,15 +55,9 @@ export class KanbanBoardComponent implements OnDestroy {
   }
 
   readonly filteredTasks = computed(() => {
-    const all     = this.taskService.tasks();
-    const filters = this.activeFilters();
-
-    return all.filter((t) => {
-      if (filters.priority   && t.priority   !== filters.priority)   return false;
-      if (filters.assigneeId && !t.assignees?.some((a) => a.userId === filters.assigneeId)) return false;
-      if (filters.search     && !t.title.toLowerCase().includes(filters.search.toLowerCase())) return false;
-      return true;
-    });
+    const filters = this.filters();
+    const today   = localToday();
+    return this.taskService.tasks().filter((task) => matchesFilters(task, filters, today));
   });
 
   getColumnTasks(status: TaskStatus): ITask[] {
@@ -79,9 +66,6 @@ export class KanbanBoardComponent implements OnDestroy {
       .sort((a, b) => a.position - b.position);
   }
 
-  onFiltersChange(filters: ITaskFilters): void {
-    this.activeFilters.set(filters);
-  }
 
   onDragStarted(): void {
     this.dragging = true;
@@ -159,19 +143,11 @@ export class KanbanBoardComponent implements OnDestroy {
   }
 
   openCreate(status: TaskStatus): void {
-    this.modalTask.set(null);
-    this.modalDefaultStatus.set(status);
-    this.modalOpen.set(true);
+    this.newTask.emit(status);
   }
 
   openEdit(task: ITask): void {
-    this.modalTask.set(task);
-    this.modalOpen.set(true);
-  }
-
-  closeModal(): void {
-    this.modalOpen.set(false);
-    this.modalTask.set(null);
+    this.openTask.emit(task);
   }
 
   // Returns speed (1–MAX_SPEED) based on distance from edge

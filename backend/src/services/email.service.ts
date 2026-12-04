@@ -21,12 +21,73 @@ export const escapeHtml = (value: string): string =>
 export const oneLine = (value: string): string =>
   value.replace(/\p{Cc}+/gu, ' ').replace(/\s+/g, ' ').trim();
 
+/** A task in the daily due-date email. */
+export interface IDueDigestItem {
+  taskId:      string;
+  title:       string;
+  projectId:   string;
+  projectName: string;
+  /** The due day, YYYY-MM-DD. */
+  dueDate:     string;
+  kind:        'due_today' | 'overdue';
+}
+
+/** "3 dic": a due day, read as the calendar day it is. */
+const shortDay = (day: string): string =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+/**
+ * The invitation for someone without an account: a link to create one, which carries the invitation (in the
+ * fragment, which browsers never send to a server). Verifying the new account joins the project.
+ */
+const sendSignUpInvitation = async (to: string, inviterName: string, projectName: string, token: string): Promise<void> => {
+  const signUpUrl = `${env.cors.frontendUrl}/auth/register#invitation=${encodeURIComponent(token)}`;
+  const inviter   = escapeHtml(inviterName);
+  const project   = escapeHtml(projectName);
+
+  await transporter.sendMail({
+    from:    env.smtp.from,
+    to,
+    subject: `${inviterName} te invitó a "${projectName}" en TaskFlow`,
+    text: [
+      `${inviterName} te invitó a colaborar en el proyecto "${projectName}" en TaskFlow.`,
+      '',
+      `Crea tu cuenta con este correo para unirte: ${signUpUrl}`,
+      '',
+      `Al verificar tu correo entrarás al proyecto. La invitación vence en 7 días. Si no conoces a ${inviterName}, ignora este correo.`,
+    ].join('\n'),
+    html: `
+      <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; color: #1a1a2e;">
+        <h2 style="color: #6c63ff;">Tienes una nueva invitación</h2>
+        <p><strong>${inviter}</strong> te invitó a colaborar en el proyecto <strong>"${project}"</strong> en TaskFlow.</p>
+        <p>Crea tu cuenta con este correo: al verificarlo entrarás al proyecto.</p>
+        <a href="${escapeHtml(signUpUrl)}"
+           style="display:inline-block; margin: 24px 0; padding: 12px 28px;
+                  background: #6c63ff; color: #fff; border-radius: 8px;
+                  text-decoration: none; font-weight: 600;">
+          Crear cuenta y unirme
+        </a>
+        <p style="color: #888; font-size: 13px;">
+          La invitación vence en 7 días. Si no conoces a ${inviter}, ignora este correo.
+        </p>
+        <hr style="border: none; border-top: 1px solid #eee; margin: 24px 0;" />
+        <p style="color: #aaa; font-size: 12px;">TaskFlow — Gestión de proyectos</p>
+      </div>
+    `,
+  });
+};
+
 export const emailService = {
-  sendInvitationEmail: async (to: string, inviterRawName: string, projectRawName: string, token: string): Promise<void> => {
-    const joinUrl     = `${env.cors.frontendUrl}/projects/join?token=${token}`;
-    const declineUrl  = `${env.cors.frontendUrl}/projects/join?token=${token}&action=decline`;
+  /** Someone with an account gets links to accept or decline; anyone else, a link to create the account. */
+  sendInvitationEmail: async (
+    to: string, inviterRawName: string, projectRawName: string, token: string, { hasAccount } = { hasAccount: true },
+  ): Promise<void> => {
     const inviterName = oneLine(inviterRawName);
     const projectName = oneLine(projectRawName);
+    if (!hasAccount) return sendSignUpInvitation(to, inviterName, projectName, token);
+
+    const joinUrl     = `${env.cors.frontendUrl}/projects/join?token=${token}`;
+    const declineUrl  = `${env.cors.frontendUrl}/projects/join?token=${token}&action=decline`;
     const inviter     = escapeHtml(inviterName);
     const project     = escapeHtml(projectName);
 
@@ -71,8 +132,10 @@ export const emailService = {
   },
 
 
-  sendVerificationEmail: async (to: string, rawName: string, token: string): Promise<void> => {
-    const verifyUrl = `${env.cors.frontendUrl}/auth/verify-email?token=${token}`;
+  /** With `invitationToken` (they registered through an invitation), the link carries it: verifying joins the project. */
+  sendVerificationEmail: async (to: string, rawName: string, token: string, invitationToken?: string): Promise<void> => {
+    const invitation = invitationToken ? `#invitation=${encodeURIComponent(invitationToken)}` : '';
+    const verifyUrl = `${env.cors.frontendUrl}/auth/verify-email?token=${token}${invitation}`;
     const name      = oneLine(rawName);
 
     await transporter.verify().catch((err) => { throw new Error(`SMTP connection failed: ${err.message}`); });
@@ -102,6 +165,55 @@ export const emailService = {
           </p>
           <hr style="border: none; border-top: 1px solid #eee; margin: 24px 0;" />
           <p style="color: #aaa; font-size: 12px;">TaskFlow — Gestión de proyectos</p>
+        </div>
+      `,
+    });
+  },
+
+  /**
+   * The daily email with the user's tasks due today or overdue (F79), each with a link that opens it. The task and
+   * project names are the users' own text: escaped in the HTML and kept on one line in the plain text.
+   */
+  sendDueDigest: async (to: string, rawName: string, items: IDueDigestItem[]): Promise<void> => {
+    const name = oneLine(rawName);
+    const link = (item: IDueDigestItem) => `${env.cors.frontendUrl}/projects/${item.projectId}?task=${item.taskId}`;
+    const late = (item: IDueDigestItem) => (item.kind === 'overdue' ? `, vencía el ${shortDay(item.dueDate)}` : '');
+    const groups = [
+      { title: 'Vencen hoy',    items: items.filter((i) => i.kind === 'due_today') },
+      { title: 'Se vencieron',  items: items.filter((i) => i.kind === 'overdue') },
+    ].filter((group) => group.items.length);
+    const profileUrl = `${env.cors.frontendUrl}/profile`;
+
+    await transporter.sendMail({
+      from:    env.smtp.from,
+      to,
+      subject: items.length === 1 ? 'Tienes 1 tarea por atender hoy — TaskFlow' : `Tienes ${items.length} tareas por atender hoy — TaskFlow`,
+      text: [
+        `Hola, ${name}:`,
+        '',
+        ...groups.flatMap((group) => [
+          `${group.title}:`,
+          ...group.items.map((i) => `- ${oneLine(i.title)} (${oneLine(i.projectName)}${late(i)}): ${link(i)}`),
+          '',
+        ]),
+        `Puedes cambiar estos avisos en tu perfil: ${profileUrl}`,
+      ].join('\n'),
+      html: `
+        <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; color: #1a1a2e;">
+          <h2 style="color: #6c63ff;">Hola, ${escapeHtml(name)}</h2>
+          ${groups.map((group) => `
+            <h3 style="margin: 20px 0 8px;">${group.title}</h3>
+            <ul style="padding-left: 20px; margin: 0;">
+              ${group.items.map((i) => `
+                <li style="margin-bottom: 6px;">
+                  <a href="${escapeHtml(link(i))}" style="color: #6c63ff; font-weight: 600;">${escapeHtml(oneLine(i.title))}</a>
+                  <span style="color: #888;">— ${escapeHtml(oneLine(i.projectName))}${escapeHtml(late(i))}</span>
+                </li>`).join('')}
+            </ul>`).join('')}
+          <hr style="border: none; border-top: 1px solid #eee; margin: 24px 0;" />
+          <p style="color: #aaa; font-size: 12px;">
+            Puedes cambiar estos avisos en <a href="${escapeHtml(profileUrl)}" style="color: #aaa;">tu perfil</a>. TaskFlow — Gestión de proyectos
+          </p>
         </div>
       `,
     });

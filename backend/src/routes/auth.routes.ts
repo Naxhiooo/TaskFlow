@@ -22,6 +22,9 @@ router.post(
       .matches(NO_CONTROL_CHARS).withMessage('Name cannot contain line breaks'),
     body('email').trim().toLowerCase().isEmail().withMessage('Valid email required'),
     body('password').isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
+    // The invitation that brought them, if any: verifying the address accepts it.
+    body('invitationToken').optional().isString().withMessage('Invalid invitation').bail()
+      .isLength({ max: 200 }).withMessage('Invalid invitation'),
   ],
   validateRequest,
   authController.register
@@ -60,6 +63,8 @@ router.post(
   [
     body('token').isString().notEmpty().withMessage('Token is required'),
     body('password').isString().notEmpty().withMessage('Password is required'),
+    body('invitationToken').optional().isString().withMessage('Invalid invitation').bail()
+      .isLength({ max: 200 }).withMessage('Invalid invitation'),
   ],
   validateRequest,
   authController.verifyEmail,

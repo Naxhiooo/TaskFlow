@@ -48,13 +48,16 @@ jest.mock('../controllers/auth.controller', () => {
 });
 jest.mock('../controllers/user.controller', () => {
   const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
-  return { userController: { getMe: ok(), updateMe: ok(), changePassword: ok() } };
+  return {
+    userController: { getMe: ok(), updateMe: ok(), changePassword: ok(), getNotificationPreferences: ok(), updateNotificationPreferences: ok() },
+  };
 });
 jest.mock('../controllers/project.controller', () => {
   const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
   return {
     projectController: {
       getAll: ok(), getById: ok(), create: ok(), update: ok(), delete: ok(), inviteMember: ok(), cancelInvitation: ok(), resendInvitation: ok(), removeMember: ok(),
+      changeMemberRole: ok(), transferOwnership: ok(), leave: ok(), previewInvitation: ok(), restore: ok(), getArchived: ok(),
       acceptInvitation: ok(), declineInvitation: ok(), acceptInvitationById: ok(), declineInvitationById: ok(),
     },
   };
@@ -229,6 +232,28 @@ describe('user routes', () => {
     expect(res.status).toBe(200);
   });
 
+  it.each([
+    [{ types: [{ type: 'project.invited', inApp: false }] }],
+    [{ types: [{ type: 'task.due', inApp: 'false' }] }],
+    [{ types: [{ type: 'task.due', inApp: true, email: 'sí' }] }],
+    [{ mutedProjectIds: ['no-es-un-id'] }],
+    [{ types: [], extra: true }],
+  ])('PUT /users/me/notification-preferences refuses %j', async (body) => {
+    const res = await json('PUT', '/users/me/notification-preferences', body);
+
+    expect(res.status).toBe(422);
+    expect(userController.updateNotificationPreferences).not.toHaveBeenCalled();
+  });
+
+  it('PUT /users/me/notification-preferences accepts the settings of the profile', async () => {
+    const res = await json('PUT', '/users/me/notification-preferences', {
+      types: [{ type: 'task.due', inApp: false, email: true }, { type: 'comment.created', inApp: true, email: null }],
+      mutedProjectIds: [PROJECT],
+    });
+
+    expect(res.status).toBe(200);
+  });
+
   it.each([[{}], [{ currentPassword: 'actual', newPassword: 'corta' }]])('PATCH /users/me/password refuses %j', async (body) => {
     const res = await json('PATCH', '/users/me/password', body);
 
@@ -252,6 +277,24 @@ describe('project routes', () => {
 
     expect(res.status).toBe(200);
     expect(projectController.inviteMember).toHaveBeenCalled();
+  });
+
+  it('lets only the owner change roles or hand the project over, and only to MEMBER or ADMIN', async () => {
+    expect((await json('PATCH', `/projects/${PROJECT}/members/${PROJECT}`, { role: 'ADMIN' })).status).toBe(403);
+    expect((await json('POST', `/projects/${PROJECT}/transfer`, { userId: PROJECT })).status).toBe(403);
+
+    (prisma.projectMember.findUnique as jest.Mock).mockResolvedValue({ role: 'OWNER' });
+    expect((await json('PATCH', `/projects/${PROJECT}/members/${PROJECT}`, { role: 'OWNER' })).status).toBe(422);
+    expect((await json('PATCH', `/projects/${PROJECT}/members/${PROJECT}`, { role: 'ADMIN', userId: 'x' })).status).toBe(422);
+    expect((await json('PATCH', `/projects/${PROJECT}/members/${PROJECT}`, { role: 'ADMIN' })).status).toBe(200);
+    expect((await json('POST', `/projects/${PROJECT}/transfer`, { userId: 'not-an-id' })).status).toBe(422);
+    expect((await json('POST', `/projects/${PROJECT}/transfer`, { userId: PROJECT })).status).toBe(200);
+  });
+
+  it('lets any member leave', async () => {
+    (prisma.projectMember.findUnique as jest.Mock).mockResolvedValue({ role: 'MEMBER' });
+
+    expect((await send('POST', `/projects/${PROJECT}/leave`)).status).toBe(200);
   });
 
   it('refuses a project name with line breaks', async () => {

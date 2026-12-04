@@ -9,6 +9,8 @@ import { LoadErrorComponent } from '../../../../shared/components/load-error/loa
 import { DateFormatPipe } from '../../../../shared/pipes/date-format.pipe';
 import { ConfirmDialogService } from '../../../../shared/services/confirm-dialog.service';
 import { AuthService } from '../../../auth/services/auth.service';
+import { can } from '../../../../shared/utils/permissions';
+import { IArchivedProject } from '../../../../shared/interfaces/project.interface';
 
 @Component({
   selector: 'app-project-list',
@@ -40,6 +42,7 @@ export class ProjectListComponent implements OnInit {
 
   reload(): void {
     this.projectService.loadAll().subscribe();
+    this.projectService.loadArchived().subscribe();
   }
 
   openModal(): void  { this.showModal.set(true); }
@@ -63,12 +66,16 @@ export class ProjectListComponent implements OnInit {
     e.stopPropagation();
     const confirmed = await this.confirm.confirm({
       title:        'Eliminar proyecto',
-      message:      `¿Seguro que deseas eliminar "${projectName}"? Esta acción no se puede deshacer.`,
+      message:      `"${projectName}" desaparecerá para todos sus miembros. Podrás restaurarlo durante 30 días desde «Archivados»; después se borra para siempre, con todas sus tareas.`,
       confirmLabel: 'Eliminar proyecto',
+      requireText:  projectName,
     });
     if (!confirmed) return;
-    this.projectService.delete(projectId).subscribe({
-      next: () => this.toast.success('Proyecto eliminado.'),
+    this.projectService.delete(projectId, projectName).subscribe({
+      next: () => {
+        this.toast.success(`"${projectName}" se movió a Archivados.`);
+        this.projectService.loadArchived().subscribe();
+      },
       error: (err: HttpErrorResponse) => {
         if (isReportedGlobally(err)) return;
         this.toast.error(err.status === 403 ? 'Solo el dueño puede eliminar el proyecto.' : 'No se pudo eliminar el proyecto.');
@@ -76,9 +83,27 @@ export class ProjectListComponent implements OnInit {
     });
   }
 
+  restore(project: IArchivedProject): void {
+    this.projectService.restore(project.id).subscribe({
+      next: () => {
+        this.toast.success(`"${project.name}" se restauró.`);
+        this.projectService.loadAll().subscribe();
+      },
+      error: (err: HttpErrorResponse) => {
+        if (!isReportedGlobally(err)) this.toast.error('No se pudo restaurar el proyecto.');
+      },
+    });
+  }
+
+  /** "31 dic": when the purge removes a deleted project for good. */
+  purgeDay(project: IArchivedProject): string {
+    return new Date(project.purgeAt).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+  }
+
+  /** Only the owner deletes a project (shared/utils/permissions). */
   isOwner(projectId: string): boolean {
     const uid = this.auth.currentUser()?.id;
     const project = this.projectService.projects().find((p) => p.id === projectId);
-    return project?.members?.some((m) => m.userId === uid && m.role === 'OWNER') ?? false;
+    return can(project?.members?.find((m) => m.userId === uid)?.role, 'project.delete');
   }
 }

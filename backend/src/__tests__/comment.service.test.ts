@@ -4,6 +4,7 @@ import { taskRepository } from '../repositories/task.repository';
 import { projectRepository } from '../repositories/project.repository';
 import { userRepository } from '../repositories/user.repository';
 import { notificationService } from '../services/notification.service';
+import { realtime } from '../services/realtime.service';
 import { AppError } from '../middlewares/error.middleware';
 
 // ── Mocks ──────────────────────────────────────────────────────────────
@@ -12,6 +13,7 @@ jest.mock('../repositories/task.repository');
 jest.mock('../repositories/project.repository');
 jest.mock('../repositories/user.repository');
 jest.mock('../services/notification.service');
+jest.mock('../services/realtime.service');
 
 const COMMENT_ID = '55555555-5555-4555-8555-555555555555';
 
@@ -58,6 +60,12 @@ describe('commentService.create', () => {
     (userRepository.findById as jest.Mock).mockResolvedValue(mockAuthor);
     (notificationService.send as jest.Mock).mockResolvedValue(undefined);
     withMembers(AUTHOR, CREATOR, ASSIGNEE, MENTIONED);
+  });
+
+  it('sends the task again to the project\'s open boards, whose cards count its comments', async () => {
+    await commentService.create('task-1', AUTHOR, 'Looks good!', 'proj-1');
+
+    expect(realtime.tasksChanged).toHaveBeenCalledWith('proj-1', ['task-1']);
   });
 
   it('notifies task creator and assignees (excluding author)', async () => {
@@ -190,11 +198,34 @@ describe('commentService.delete', () => {
       .rejects.toThrow(new AppError('Forbidden', 403));
   });
 
+  it('lets an ADMIN or the OWNER delete someone else\'s comment, and not a MEMBER', async () => {
+    (commentRepository.findById as jest.Mock).mockResolvedValue(mockComment);
+    const asRole = (role: string) => (projectRepository.findMember as jest.Mock).mockResolvedValue({ userId: 'moderator', role });
+
+    asRole('MEMBER');
+    await expect(commentService.delete(COMMENT_ID, 'moderator', 'task-1', 'proj-1')).rejects.toThrow(new AppError('Forbidden', 403));
+    asRole('ADMIN');
+    await commentService.delete(COMMENT_ID, 'moderator', 'task-1', 'proj-1');
+    asRole('OWNER');
+    await commentService.delete(COMMENT_ID, 'moderator', 'task-1', 'proj-1');
+
+    expect(projectRepository.findMember).toHaveBeenCalledWith('proj-1', 'moderator');
+    expect(commentRepository.delete).toHaveBeenCalledTimes(2);
+  });
+
+  it('still lets only the author edit a comment, whatever their role', async () => {
+    (commentRepository.findById as jest.Mock).mockResolvedValue(mockComment);
+    (projectRepository.findMember as jest.Mock).mockResolvedValue({ userId: 'moderator', role: 'OWNER' });
+
+    await expect(commentService.update(COMMENT_ID, 'moderator', 'Editado', 'task-1', 'proj-1')).rejects.toThrow(new AppError('Forbidden', 403));
+  });
+
   it('deletes comment when author matches', async () => {
     (commentRepository.findById as jest.Mock).mockResolvedValue(mockComment);
     (commentRepository.delete as jest.Mock).mockResolvedValue(undefined);
 
     await commentService.delete(COMMENT_ID, 'user-1', 'task-1', 'proj-1');
     expect(commentRepository.delete).toHaveBeenCalledWith(COMMENT_ID, 'task-1');
+    expect(realtime.tasksChanged).toHaveBeenCalledWith('proj-1', ['task-1']);
   });
 });

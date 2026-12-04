@@ -2,6 +2,8 @@ import { authService, OAUTH_UNVERIFIED_EMAIL } from '../services/auth.service';
 import { userRepository } from '../repositories/user.repository';
 import { verificationRepository } from '../repositories/verification.repository';
 import { emailService } from '../services/email.service';
+import { projectService } from '../services/project.service';
+import { invitationRepository } from '../repositories/invitation.repository';
 import { comparePassword, hashPassword } from '../utils/hash.utils';
 import { signAccessToken, signRefreshToken, verifyRefreshToken, sessionIdOf } from '../utils/jwt.utils';
 import { AppError } from '../middlewares/error.middleware';
@@ -10,6 +12,8 @@ import { AppError } from '../middlewares/error.middleware';
 jest.mock('../repositories/user.repository');
 jest.mock('../repositories/verification.repository');
 jest.mock('../services/email.service');
+jest.mock('../services/project.service');
+jest.mock('../repositories/invitation.repository');
 jest.mock('../utils/hash.utils');
 jest.mock('../utils/jwt.utils', () => ({
   signAccessToken:  jest.fn(() => 'mock-access-token'),
@@ -55,7 +59,41 @@ describe('authService.register', () => {
     const result = await authService.register({ name: 'Alex Demo', email: 'demo@taskflow.dev', password: 'Demo1234!' });
 
     expect(userRepository.create).toHaveBeenCalledTimes(1);
-    expect(emailService.sendVerificationEmail).toHaveBeenCalledWith('demo@taskflow.dev', 'Alex Demo', 'verify-token');
+    expect(emailService.sendVerificationEmail).toHaveBeenCalledWith('demo@taskflow.dev', 'Alex Demo', 'verify-token', undefined);
+    expect(result.message).toMatch(/verificación/i);
+  });
+});
+
+describe('authService.register — through an invitation', () => {
+  const invitation = { token: 'inv-token', email: 'nueva@test.dev', status: 'PENDING', expiresAt: new Date(Date.now() + 60_000) };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (userRepository.findByEmail as jest.Mock).mockResolvedValue(null);
+    (hashPassword as jest.Mock).mockResolvedValue('hashed-password');
+    (userRepository.create as jest.Mock).mockResolvedValue({ ...mockUser, email: invitation.email });
+    (verificationRepository.create as jest.Mock).mockResolvedValue({ token: 'verify-token' });
+  });
+
+  it('puts an invitation to the same address in the verification link', async () => {
+    (invitationRepository.findByToken as jest.Mock).mockResolvedValue(invitation);
+
+    await authService.register({ name: 'Nueva', email: invitation.email, password: 'Propia1234', invitationToken: 'inv-token' });
+
+    expect(emailService.sendVerificationEmail).toHaveBeenCalledWith(invitation.email, 'Nueva', 'verify-token', 'inv-token');
+  });
+
+  it.each([
+    ['for another address', { ...invitation, email: 'otra@test.dev' }],
+    ['already used', { ...invitation, status: 'ACCEPTED' }],
+    ['expired', { ...invitation, expiresAt: new Date(Date.now() - 1000) }],
+    ['unknown', null],
+  ])('registers as usual, without saying so, with an invitation %s', async (_case, found) => {
+    (invitationRepository.findByToken as jest.Mock).mockResolvedValue(found);
+
+    const result = await authService.register({ name: 'Nueva', email: invitation.email, password: 'Propia1234', invitationToken: 'inv-token' });
+
+    expect(emailService.sendVerificationEmail).toHaveBeenCalledWith(invitation.email, 'Nueva', 'verify-token', undefined);
     expect(result.message).toMatch(/verificación/i);
   });
 });
@@ -207,7 +245,7 @@ describe('authService.register — accounts that were never verified', () => {
     expect(userRepository.create).not.toHaveBeenCalled();
     expect(verificationRepository.deleteByUserId).toHaveBeenCalledWith('user-9');
     expect(verificationRepository.create).toHaveBeenCalledWith('user-9');
-    expect(emailService.sendVerificationEmail).toHaveBeenCalledWith(pending.email, 'Dueña real', 'nuevo-token');
+    expect(emailService.sendVerificationEmail).toHaveBeenCalledWith(pending.email, 'Dueña real', 'nuevo-token', undefined);
   });
 
   it('answers 409 if the account was verified in the meantime', async () => {
@@ -269,6 +307,38 @@ describe('authService.verifyEmail', () => {
 
     await expect(authService.verifyEmail('token', 'Demo1234!')).rejects.toThrow(AppError);
     expect(comparePassword).not.toHaveBeenCalled();
+  });
+
+  it('joins the project of the invitation it came with, and shows the other invitations as notifications', async () => {
+    (comparePassword as jest.Mock).mockResolvedValue(true);
+    (projectService.acceptInvitation as jest.Mock).mockResolvedValue({ projectId: 'proj-1' });
+
+    const result = await authService.verifyEmail('token', 'Demo1234!', 'inv-token');
+
+    expect(projectService.acceptInvitation).toHaveBeenCalledWith('inv-token', 'user-9');
+    expect(projectService.notifyPendingInvitations).toHaveBeenCalledWith('user-9', mockUser.email);
+    expect((projectService.acceptInvitation as jest.Mock).mock.invocationCallOrder[0])
+      .toBeLessThan((projectService.notifyPendingInvitations as jest.Mock).mock.invocationCallOrder[0]);
+    expect(result.projectId).toBe('proj-1');
+  });
+
+  it('activates the account even when that invitation can no longer be accepted', async () => {
+    (comparePassword as jest.Mock).mockResolvedValue(true);
+    (projectService.acceptInvitation as jest.Mock).mockRejectedValue(new AppError('La invitación ha expirado.', 400));
+
+    const result = await authService.verifyEmail('token', 'Demo1234!', 'inv-token');
+
+    expect(result.tokens.accessToken).toBe('mock-access-token');
+    expect(result).not.toHaveProperty('projectId');
+  });
+
+  it('accepts nothing without an invitation, and checks for waiting ones', async () => {
+    (comparePassword as jest.Mock).mockResolvedValue(true);
+
+    await authService.verifyEmail('token', 'Demo1234!');
+
+    expect(projectService.acceptInvitation).not.toHaveBeenCalled();
+    expect(projectService.notifyPendingInvitations).toHaveBeenCalledWith('user-9', mockUser.email);
   });
 });
 
@@ -337,6 +407,25 @@ describe('authService.oauthLogin', () => {
     await authService.oauthLogin(google);
 
     expect(userRepository.createOAuth).toHaveBeenCalled();
+  });
+
+  it('shows the invitations waiting for the address of a new account, or of one it just verified', async () => {
+    (userRepository.findByEmailAnyCase as jest.Mock).mockResolvedValue(null);
+    await authService.oauthLogin(google);
+    (userRepository.findByEmailAnyCase as jest.Mock).mockResolvedValue({ ...mockUser, emailVerified: false });
+    await authService.oauthLogin(google);
+
+    expect(projectService.notifyPendingInvitations).toHaveBeenCalledTimes(2);
+    expect(projectService.notifyPendingInvitations).toHaveBeenCalledWith(linked.id, linked.email);
+  });
+
+  it('does not look for invitations when an account that already worked signs in', async () => {
+    (userRepository.findByEmailAnyCase as jest.Mock).mockResolvedValue(mockUser);
+    await authService.oauthLogin(google);
+    (userRepository.findByProviderId as jest.Mock).mockResolvedValue(linked);
+    await authService.oauthLogin(google);
+
+    expect(projectService.notifyPendingInvitations).not.toHaveBeenCalled();
   });
 });
 

@@ -1,6 +1,7 @@
 <app-kanban-filters
   [members]="members"
-  (filtersChange)="onFiltersChange($event)" />
+  [value]="filters()"
+  (filtersChange)="filters.set($event)" />
 
 @if (taskService.loading()) {
   <div class="kanban-board">
@@ -68,14 +69,3 @@
 </div>
 
 } <!-- end @else loading -->
-
-@if (modalOpen()) {
-  <app-task-modal
-    [projectId]="projectId"
-    [members]="members"
-    [task]="modalTask()"
-    [defaultStatus]="modalDefaultStatus()"
-    [currentUserRole]="currentUserRole"
-    (closed)="closeModal()"
-    (saved)="closeModal()" />
-}

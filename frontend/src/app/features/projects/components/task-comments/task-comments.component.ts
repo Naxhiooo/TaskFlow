@@ -13,6 +13,7 @@ import { InitialsPipe } from '../../../../shared/pipes/initials.pipe';
 import { ConfirmDialogService } from '../../../../shared/services/confirm-dialog.service';
 import { IComment } from '../../../../shared/interfaces/comment.interface';
 import { IProjectMember } from '../../../../shared/interfaces/project.interface';
+import { can } from '../../../../shared/utils/permissions';
 
 @Component({
   selector: 'app-task-comments',
@@ -151,7 +152,7 @@ export class TaskCommentsComponent implements OnInit, OnDestroy {
    */
   private failMessage(err: HttpErrorResponse, fallback: string): string | null {
     if (isReportedGlobally(err)) return null;
-    if (err.status === 403) return 'Solo el autor puede modificar este comentario.';
+    if (err.status === 403) return 'No tienes permiso para modificar este comentario.';
     if (err.status === 404) return 'Este comentario ya no existe.';
     return fallback;
   }
@@ -163,6 +164,12 @@ export class TaskCommentsComponent implements OnInit, OnDestroy {
 
   isOwn(comment: IComment): boolean {
     return comment.authorId === this.auth.currentUser()?.id;
+  }
+
+  /** The author deletes their own; ADMIN and OWNER can also delete anyone's (moderation), but not edit it. */
+  canDelete(comment: IComment): boolean {
+    const role = this.members.find((m) => m.userId === this.auth.currentUser()?.id)?.role;
+    return this.isOwn(comment) || can(role, 'comment.deleteAny');
   }
 
   startEdit(comment: IComment): void {

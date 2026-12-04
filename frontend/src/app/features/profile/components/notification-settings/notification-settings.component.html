@@ -1,0 +1,64 @@
+<div class="profile-section">
+  <div class="profile-section-header">
+    <h2 class="profile-section-title">Notificaciones</h2>
+    <p class="profile-section-sub">Elige qué avisos recibes. Las invitaciones y los cambios de rol o de dueño siempre llegan.</p>
+  </div>
+
+  <div class="profile-section-body">
+    @if (loadFailed()) {
+      <p class="profile-feedback">No se pudieron cargar tus preferencias. <button type="button" class="btn btn-ghost btn-sm" (click)="load()">Reintentar</button></p>
+    } @else if (preferences(); as prefs) {
+      <ul class="notif-settings">
+        @for (item of prefs.types; track item.type) {
+          <li class="notif-setting">
+            <div class="notif-setting-text">
+              <span class="notif-setting-title">{{ labels[item.type].title }}</span>
+              <span class="notif-setting-hint">{{ labels[item.type].hint }}</span>
+            </div>
+            <div class="notif-setting-channels">
+              <label class="notif-setting-channel">
+                <input type="checkbox" [checked]="item.inApp" (change)="setChannel(item.type, 'inApp', $any($event.target).checked)" />
+                Campana
+              </label>
+              @if (item.email !== null) {
+                <label class="notif-setting-channel">
+                  <input type="checkbox" [checked]="item.email" (change)="setChannel(item.type, 'email', $any($event.target).checked)" />
+                  Correo diario
+                </label>
+              }
+            </div>
+          </li>
+        }
+      </ul>
+
+      @if (projects().length) {
+        <div class="notif-settings-projects">
+          <h3 class="notif-settings-subtitle">Silenciar proyectos</h3>
+          <p class="notif-setting-hint">Un proyecto silenciado no te envía avisos ni recordatorios.</p>
+          <ul class="notif-settings">
+            @for (project of projects(); track project.id) {
+              <li class="notif-setting">
+                <label class="notif-setting-channel">
+                  <input type="checkbox" [checked]="isMuted(project.id)" (change)="setMuted(project.id, $any($event.target).checked)" />
+                  {{ project.name }}
+                </label>
+              </li>
+            }
+          </ul>
+        </div>
+      }
+
+      @if (message()) {
+        <p class="profile-feedback" [class.profile-feedback--ok]="message()!.ok">{{ message()!.text }}</p>
+      }
+
+      <div class="profile-actions">
+        <button class="btn btn-primary" [disabled]="saving()" (click)="save()">
+          {{ saving() ? 'Guardando…' : 'Guardar preferencias' }}
+        </button>
+      </div>
+    } @else {
+      <p class="notif-setting-hint">Cargando…</p>
+    }
+  </div>
+</div>

@@ -1,7 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
 import { Role } from '@prisma/client';
 import { prisma } from '../config/database.config';
-import { requireProjectAccess, requireTaskAccess, requireTaskInProject } from '../middlewares/project-access.middleware';
+import {
+  requireArchivedTaskAccess, requireProjectAccess, requirePermission, requireTaskAccess, requireTaskInProject,
+} from '../middlewares/project-access.middleware';
 
 // ── Mocks ──────────────────────────────────────────────────────────────
 jest.mock('../config/database.config', () => ({
@@ -51,7 +53,15 @@ describe('requireProjectAccess', () => {
     const out = await run(requireProjectAccess(), { projectId: PROJECT });
 
     expect(out.status).toBe(403);
-    expect(findMember).toHaveBeenCalledWith({ where: { projectId_userId: { projectId: PROJECT, userId: USER } } });
+    expect(findMember).toHaveBeenCalledWith(expect.objectContaining({ where: { projectId_userId: { projectId: PROJECT, userId: USER } } }));
+  });
+
+  it('answers 404 for a deleted (archived) project, unless the route restores it', async () => {
+    findMember.mockResolvedValue({ role: Role.OWNER, project: { archivedAt: new Date() } });
+
+    expect((await run(requireProjectAccess(), { projectId: PROJECT })).status).toBe(404);
+    expect(await run(requireProjectAccess(Role.OWNER, { allowArchived: true }), { projectId: PROJECT }))
+      .toEqual({ next: true, error: undefined });
   });
 
   it('answers 403 when the role is below the required one', async () => {
@@ -80,6 +90,17 @@ describe('requireProjectAccess', () => {
   });
 });
 
+describe('requirePermission', () => {
+  it('asks for the role the permission table gives the action', async () => {
+    findMember.mockResolvedValue({ role: Role.MEMBER });
+    expect((await run(requirePermission('label.manage'), { projectId: PROJECT })).status).toBe(403);
+
+    findMember.mockResolvedValue({ role: Role.ADMIN });
+    expect(await run(requirePermission('label.manage'), { projectId: PROJECT })).toEqual({ next: true, error: undefined });
+    expect((await run(requirePermission('project.transfer'), { projectId: PROJECT })).status).toBe(403);
+  });
+});
+
 describe('requireTaskInProject', () => {
   it('looks the task up together with the project in the URL', async () => {
     findTask.mockResolvedValue({ creatorId: USER, assignees: [] });
@@ -87,7 +108,7 @@ describe('requireTaskInProject', () => {
     const out = await run(requireTaskInProject, { projectId: PROJECT, taskId: TASK });
 
     expect(out).toEqual({ next: true, error: undefined });
-    expect(findTask).toHaveBeenCalledWith(expect.objectContaining({ where: { id: TASK, projectId: PROJECT } }));
+    expect(findTask).toHaveBeenCalledWith(expect.objectContaining({ where: { id: TASK, projectId: PROJECT, archivedAt: null } }));
   });
 
   it('answers 404 when the task is not part of the project', async () => {
@@ -124,7 +145,17 @@ describe('requireTaskAccess', () => {
     const out = await run(requireTaskAccess, { projectId: PROJECT, taskId: TASK });
 
     expect(out.status).toBe(404);
-    expect(findTask).toHaveBeenCalledWith(expect.objectContaining({ where: { id: TASK, projectId: PROJECT } }));
+    expect(findTask).toHaveBeenCalledWith(expect.objectContaining({ where: { id: TASK, projectId: PROJECT, archivedAt: null } }));
+  });
+
+  it('restoring looks only among the project\'s deleted tasks, with the same rule', async () => {
+    findMember.mockResolvedValue({ role: Role.MEMBER });
+    findTask.mockResolvedValue({ creatorId: OTHER, assignees: [] });
+
+    const out = await run(requireArchivedTaskAccess, { taskId: TASK, projectId: PROJECT });
+
+    expect(findTask).toHaveBeenCalledWith(expect.objectContaining({ where: { id: TASK, projectId: PROJECT, archivedAt: { not: null } } }));
+    expect(out.status).toBe(403);
   });
 
   it('lets an ADMIN modify any task of the project', async () => {

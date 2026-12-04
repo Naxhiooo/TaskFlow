@@ -18,6 +18,13 @@ export const taskController = {
     } catch (err) { next(err); }
   },
 
+  getMine: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const tasks = await taskService.getAssignedTo(req.auth!.sub);
+      sendSuccess(res, tasks, 'Tasks retrieved');
+    } catch (err) { next(err); }
+  },
+
   getById: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const task = await taskService.getById(req.params['taskId'], req.params['projectId']);
@@ -45,6 +52,13 @@ export const taskController = {
     try {
       await taskService.delete(req.params['taskId'], req.auth!.sub, req.params['projectId']);
       sendSuccess(res, null, 'Task deleted');
+    } catch (err) { next(err); }
+  },
+
+  restore: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const task = await taskService.restore(req.params['taskId'], req.auth!.sub, req.params['projectId']);
+      sendSuccess(res, task, 'Task restored');
     } catch (err) { next(err); }
   },
 };

@@ -2,7 +2,8 @@ import { Router } from 'express';
 import { body } from 'express-validator';
 import { userController } from '../controllers/user.controller';
 import { authenticate } from '../middlewares/auth.middleware';
-import { NO_CONTROL_CHARS, validateRequest } from '../middlewares/validation.middleware';
+import { NO_CONTROL_CHARS, allowOnlyFields, validateRequest } from '../middlewares/validation.middleware';
+import { CONFIGURABLE_TYPES } from '../services/notification-preference.service';
 import { passwordRateLimit } from '../middlewares/rate-limit.middleware';
 import { avatarUpload } from '../config/upload.config';
 
@@ -23,6 +24,25 @@ router.patch(
   ],
   validateRequest,
   userController.updateMe,
+);
+
+// What the user wants to be told, and how: per type (the bell, and the daily email of due-date reminders), and the
+// projects they muted.
+router.get('/me/notification-preferences', userController.getNotificationPreferences);
+
+router.put(
+  '/me/notification-preferences',
+  [
+    allowOnlyFields('types', 'mutedProjectIds'),
+    body('types').optional().isArray({ max: CONFIGURABLE_TYPES.length }).withMessage('types must be a list'),
+    body('types.*.type').isIn([...CONFIGURABLE_TYPES]).withMessage('Unknown notification type'),
+    body('types.*.inApp').custom((value) => typeof value === 'boolean').withMessage('inApp must be true or false'),
+    body('types.*.email').optional({ values: 'null' }).custom((value) => typeof value === 'boolean').withMessage('email must be true or false'),
+    body('mutedProjectIds').optional().isArray({ max: 500 }).withMessage('mutedProjectIds must be a list'),
+    body('mutedProjectIds.*').isUUID().withMessage('mutedProjectIds must contain project IDs'),
+  ],
+  validateRequest,
+  userController.updateNotificationPreferences,
 );
 
 router.patch(

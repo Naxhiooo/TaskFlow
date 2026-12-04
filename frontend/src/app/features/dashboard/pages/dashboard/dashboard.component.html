@@ -7,6 +7,8 @@
     <a routerLink="/projects" class="btn btn-primary">Ver proyectos</a>
   </header>
 
+  <app-my-tasks />
+
   @if (projectService.loading()) {
     <div class="stats-grid">
       @for (i of [1]; track i) {

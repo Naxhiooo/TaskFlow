@@ -19,24 +19,51 @@ export const projectRepository = {
   findById: (id: string) =>
     prisma.project.findUnique({ where: { id }, include: projectInclude }),
 
+  /** ID and name of the projects among `ids` that the user is a member of. */
+  findNamesForMember: async (userId: string, ids: string[]): Promise<Array<{ id: string; name: string }>> =>
+    ids.length
+      ? prisma.project.findMany({
+        where: { id: { in: ids }, archivedAt: null, members: { some: { userId } } }, select: { id: true, name: true },
+      })
+      : [],
+
   findBySlug: (slug: string) =>
     prisma.project.findUnique({ where: { slug } }),
 
   findByUserId: async (userId: string) => {
     const projects = await prisma.project.findMany({
-      where: { members: { some: { userId } } },
-      include: { members: { include: memberInclude }, _count: { select: { tasks: true } } },
+      where: { archivedAt: null, members: { some: { userId } } },
+      include: { members: { include: memberInclude }, _count: { select: { tasks: { where: { archivedAt: null } } } } },
       orderBy: { updatedAt: 'desc' },
     });
     if (!projects.length) return [];
+    // Deleted (archived) tasks do not count.
     const doneCounts = await prisma.task.groupBy({
       by: ['projectId'],
-      where: { projectId: { in: projects.map((p) => p.id) }, status: 'DONE' },
+      where: { projectId: { in: projects.map((p) => p.id) }, status: 'DONE', archivedAt: null },
       _count: { id: true },
     });
     const doneMap = Object.fromEntries(doneCounts.map((r) => [r.projectId, r._count.id]));
     return projects.map((p) => ({ ...p, doneTasksCount: doneMap[p.id] ?? 0 }));
   },
+
+  /** Deleting a project archives it: hidden from everyone until its owner restores it or the purge removes it. */
+  archive: (id: string) =>
+    prisma.project.update({ where: { id }, data: { archivedAt: new Date() }, select: { id: true, archivedAt: true } }),
+
+  restore: (id: string) =>
+    prisma.project.update({ where: { id }, data: { archivedAt: null }, select: { id: true, name: true, archivedAt: true } }),
+
+  /** The deleted projects the user owns, the latest first. */
+  findArchivedOwnedBy: (userId: string) =>
+    prisma.project.findMany({
+      where:   { archivedAt: { not: null }, members: { some: { userId, role: Role.OWNER } } },
+      select:  { id: true, name: true, description: true, archivedAt: true },
+      orderBy: { archivedAt: 'desc' },
+    }),
+
+  archivedIdsBefore: async (cutoff: Date): Promise<string[]> =>
+    (await prisma.project.findMany({ where: { archivedAt: { lt: cutoff } }, select: { id: true } })).map((p) => p.id),
 
   // Prisma applies relation fields in `data` (members, tasks, labels…) as nested writes, so only the
   // project's own columns are copied, whatever object the caller passes.
@@ -55,6 +82,16 @@ export const projectRepository = {
   findMember: (projectId: string, userId: string) =>
     prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId } } }),
 
+  /** The projects among `projectIds` the user is a member of. */
+  projectIdsOfMember: async (userId: string, projectIds: string[]): Promise<string[]> => {
+    if (!projectIds.length) return [];
+    const rows = await prisma.projectMember.findMany({
+      where:  { userId, projectId: { in: projectIds } },
+      select: { projectId: true },
+    });
+    return rows.map((r) => r.projectId);
+  },
+
   /** The subset of `userIds` that are members of the project. */
   filterMemberIds: async (projectId: string, userIds: string[]): Promise<string[]> => {
     if (!userIds.length) return [];
@@ -70,6 +107,29 @@ export const projectRepository = {
       where: { projectId_userId: { projectId, userId } },
       data: { role },
     }),
+
+  /**
+   * The owner hands the project over and stays as ADMIN, both or neither: a project always has exactly one
+   * owner. False when `fromUserId` is no longer the owner or `toUserId` no longer a member (nothing changes).
+   */
+  transferOwnership: async (projectId: string, fromUserId: string, toUserId: string): Promise<boolean> => {
+    const NOT_DONE = 'transfer-not-done';
+    try {
+      await prisma.$transaction(async (tx) => {
+        const demoted = await tx.projectMember.updateMany({
+          where: { projectId, userId: fromUserId, role: Role.OWNER }, data: { role: Role.ADMIN },
+        });
+        const promoted = await tx.projectMember.updateMany({
+          where: { projectId, userId: toUserId, role: { not: Role.OWNER } }, data: { role: Role.OWNER },
+        });
+        if (demoted.count !== 1 || promoted.count !== 1) throw new Error(NOT_DONE);
+      });
+      return true;
+    } catch (err) {
+      if (err instanceof Error && err.message === NOT_DONE) return false;
+      throw err;
+    }
+  },
 
   // Leaving a project also drops the person's assignments on its tasks (so they stop showing on the cards
   // and stop bringing notifications), and declines any invitation to it still pending for their address,
