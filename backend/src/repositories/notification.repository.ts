@@ -28,6 +28,11 @@ export const notificationRepository = {
   markAllRead: (userId: string) =>
     prisma.notification.updateMany({ where: { userId, read: false }, data: { read: true } }),
 
+  existsForInvitation: async (invitationId: string): Promise<boolean> =>
+    (await prisma.notification.count({
+      where: { type: 'project.invited', metadata: { path: ['invitationId'], equals: invitationId } },
+    })) > 0,
+
   /** The invitee's notification of an invitation that was cancelled. */
   deleteForInvitation: (invitationId: string) =>
     prisma.notification.deleteMany({

@@ -198,6 +198,28 @@ describe('commentService.delete', () => {
       .rejects.toThrow(new AppError('Forbidden', 403));
   });
 
+  it('lets an ADMIN or the OWNER delete someone else\'s comment, and not a MEMBER', async () => {
+    (commentRepository.findById as jest.Mock).mockResolvedValue(mockComment);
+    const asRole = (role: string) => (projectRepository.findMember as jest.Mock).mockResolvedValue({ userId: 'moderator', role });
+
+    asRole('MEMBER');
+    await expect(commentService.delete(COMMENT_ID, 'moderator', 'task-1', 'proj-1')).rejects.toThrow(new AppError('Forbidden', 403));
+    asRole('ADMIN');
+    await commentService.delete(COMMENT_ID, 'moderator', 'task-1', 'proj-1');
+    asRole('OWNER');
+    await commentService.delete(COMMENT_ID, 'moderator', 'task-1', 'proj-1');
+
+    expect(projectRepository.findMember).toHaveBeenCalledWith('proj-1', 'moderator');
+    expect(commentRepository.delete).toHaveBeenCalledTimes(2);
+  });
+
+  it('still lets only the author edit a comment, whatever their role', async () => {
+    (commentRepository.findById as jest.Mock).mockResolvedValue(mockComment);
+    (projectRepository.findMember as jest.Mock).mockResolvedValue({ userId: 'moderator', role: 'OWNER' });
+
+    await expect(commentService.update(COMMENT_ID, 'moderator', 'Editado', 'task-1', 'proj-1')).rejects.toThrow(new AppError('Forbidden', 403));
+  });
+
   it('deletes comment when author matches', async () => {
     (commentRepository.findById as jest.Mock).mockResolvedValue(mockComment);
     (commentRepository.delete as jest.Mock).mockResolvedValue(undefined);

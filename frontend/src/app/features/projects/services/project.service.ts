@@ -89,6 +89,24 @@ export class ProjectService {
     return this.http.delete(`${this.url}/${projectId}/members/${userId}`);
   }
 
+  // The member list shows these errors itself (inlineErrors).
+  /** Only the owner: makes a member an ADMIN or a MEMBER. */
+  changeMemberRole(projectId: string, userId: string, role: 'ADMIN' | 'MEMBER') {
+    return this.http.patch(`${this.url}/${projectId}/members/${userId}`, { role }, { context: inlineErrors() });
+  }
+
+  /** Only the owner: hands the project over to another member and stays as ADMIN. */
+  transferOwnership(projectId: string, userId: string) {
+    return this.http.post(`${this.url}/${projectId}/transfer`, { userId }, { context: inlineErrors() });
+  }
+
+  /** Anyone but the owner leaves the project; it goes from their list. */
+  leave(projectId: string) {
+    return this.http.post(`${this.url}/${projectId}/leave`, {}, { context: inlineErrors() }).pipe(
+      tap(() => this.projects.update((list) => list.filter((p) => p.id !== projectId)))
+    );
+  }
+
   acceptInvitation(token: string) {
     return this.http.post<IApiResponse<{ projectId: string }>>(`${this.url}/invitations/accept`, { token });
   }

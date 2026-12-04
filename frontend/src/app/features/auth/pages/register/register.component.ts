@@ -1,10 +1,12 @@
-import { Component, signal } from '@angular/core';
+import { Component, OnInit, signal } from '@angular/core';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { AuthService } from '../../services/auth.service';
 import { OAuthButtonsComponent } from '../../../../shared/components/oauth-buttons/oauth-buttons.component';
 import { parseApiError } from '../../../../shared/utils/api-error.utils';
+import { IInvitationPreview } from '../../../../shared/interfaces/auth.interface';
+import { invitationFromFragment } from '../../utils/invitation-link';
 
 @Component({
   selector: 'app-register',
@@ -12,7 +14,7 @@ import { parseApiError } from '../../../../shared/utils/api-error.utils';
   imports: [ReactiveFormsModule, RouterLink, OAuthButtonsComponent],
   templateUrl: './register.component.html',
 })
-export class RegisterComponent {
+export class RegisterComponent implements OnInit {
   form: FormGroup;
 
   readonly loading     = signal(false);
@@ -20,12 +22,50 @@ export class RegisterComponent {
   readonly hasError    = signal(false);
   readonly fieldErrors = signal<Record<string, string>>({});
 
-  constructor(private fb: FormBuilder, private auth: AuthService, private router: Router) {
+  /** Registering through an invitation: the account takes the invited address, and verifying it joins the project. */
+  readonly invitation      = signal<IInvitationPreview | null>(null);
+  readonly invitationError = signal('');
+  private invitationToken: string | null = null;
+
+  constructor(
+    private fb:     FormBuilder,
+    private auth:   AuthService,
+    private router: Router,
+    private route:  ActivatedRoute,
+  ) {
     this.form = this.fb.group({
       name:     ['', [Validators.required, Validators.minLength(2)]],
       email:    ['', [Validators.required, Validators.email]],
       password: ['', [Validators.required, Validators.minLength(8)]],
     });
+  }
+
+  ngOnInit(): void {
+    this.invitationToken = invitationFromFragment(this.route.snapshot.fragment);
+    if (!this.invitationToken) return;
+
+    this.auth.previewInvitation(this.invitationToken).subscribe({
+      next: (invitation) => {
+        if (invitation.expired) {
+          this.invitationError.set('Esta invitación venció. Pide a quien te invitó que te la envíe de nuevo; mientras tanto puedes crear tu cuenta igual.');
+          this.invitationToken = null;
+          return;
+        }
+        this.invitation.set(invitation);
+        this.form.patchValue({ email: invitation.email });
+        this.form.get('email')!.disable();
+      },
+      error: () => {
+        this.invitationError.set('Esta invitación ya no es válida. Puedes crear tu cuenta igual.');
+        this.invitationToken = null;
+      },
+    });
+  }
+
+  /** Someone invited who already has an account signs in and comes back to the invitation. */
+  signInInstead(): void {
+    if (this.invitationToken) sessionStorage.setItem('returnUrl', `/projects/join?token=${encodeURIComponent(this.invitationToken)}`);
+    this.router.navigate(['/auth/login']);
   }
 
   fieldError(field: string): string {
@@ -50,11 +90,13 @@ export class RegisterComponent {
     this.globalError.set('');
     this.hasError.set(false);
 
-    this.auth.register(this.form.value).subscribe({
+    // getRawValue: the invited address stays in the form even while its field is locked.
+    const value = this.form.getRawValue();
+    this.auth.register({ ...value, ...(this.invitationToken && { invitationToken: this.invitationToken }) }).subscribe({
       next: () => {
         this.loading.set(false);
         this.router.navigate(['/auth/check-email'], {
-          queryParams: { email: this.form.value.email },
+          queryParams: { email: value.email },
         });
       },
       error: (err: HttpErrorResponse) => {

@@ -13,6 +13,8 @@ export interface IAuthTokens {
 export interface IAuthResponse {
   user: IUserPublic;
   tokens: IAuthTokens;
+  /** Verifying through an invitation joined this project: the SPA opens it. */
+  projectId?: string;
 }
 
 export interface IJwtPayload {

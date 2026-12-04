@@ -108,6 +108,8 @@ export class NotificationBellComponent {
     if (type === 'task.assigned')   return '📋';
     if (type === 'comment.created' || type === 'comment.mention') return '💬';
     if (type === 'project.invited') return '✉️';
+    if (type === 'project.transferred') return '♛';
+    if (type === 'member.role_changed') return '⇅';
     return '👤';
   }
 }

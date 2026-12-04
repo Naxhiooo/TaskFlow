@@ -3,8 +3,7 @@ import { prisma } from '../config/database.config';
 import { Role } from '@prisma/client';
 import { sendError } from '../utils/response.utils';
 import { isUuid } from '../utils/id.utils';
-
-const hierarchy: Role[] = [Role.MEMBER, Role.ADMIN, Role.OWNER];
+import { PERMISSIONS, ProjectAction, can, rankOf } from '../config/permissions';
 
 type AsyncMiddleware = (req: Request, res: Response, next: NextFunction) => Promise<void>;
 
@@ -40,18 +39,16 @@ export const requireProjectAccess = (minRole?: Role) => forwardErrors(async (req
     return;
   }
 
-  if (minRole) {
-    const memberLevel  = hierarchy.indexOf(member.role);
-    const requiredLevel = hierarchy.indexOf(minRole);
-
-    if (memberLevel < requiredLevel) {
-      sendError(res, 'Forbidden — insufficient permissions', 403);
-      return;
-    }
+  if (minRole && rankOf(member.role) < rankOf(minRole)) {
+    sendError(res, 'Forbidden — insufficient permissions', 403);
+    return;
   }
 
   next();
 });
+
+/** Membership with the role that the permission table (config/permissions.ts) asks for the action. */
+export const requirePermission = (action: ProjectAction) => requireProjectAccess(PERMISSIONS[action]);
 
 /** A task ID alone says nothing about the project: only return the task if it belongs to this one. */
 const findTaskInProject = (taskId: string, projectId: string) =>
@@ -111,7 +108,7 @@ export const requireTaskAccess = forwardErrors(async (req, res, next) => {
   }
 
   // ADMIN/OWNER can modify any task of the project
-  if (hierarchy.indexOf(member.role) >= hierarchy.indexOf(Role.ADMIN)) {
+  if (can(member.role, 'task.editAny')) {
     next();
     return;
   }

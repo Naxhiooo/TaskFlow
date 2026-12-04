@@ -3,7 +3,7 @@ import { body } from 'express-validator';
 import { projectController } from '../controllers/project.controller';
 import { authenticate } from '../middlewares/auth.middleware';
 import { allowOnlyFields, NO_CONTROL_CHARS, validateRequest } from '../middlewares/validation.middleware';
-import { requireProjectAccess } from '../middlewares/project-access.middleware';
+import { requireProjectAccess, requirePermission } from '../middlewares/project-access.middleware';
 import { Role } from '@prisma/client';
 
 const router = Router();
@@ -43,20 +43,21 @@ router.post(
 
 router.get('/:projectId', requireProjectAccess(), projectController.getById);
 
+// Who may do what: config/permissions.ts.
 router.put(
   '/:projectId',
-  requireProjectAccess(Role.ADMIN),
+  requirePermission('project.update'),
   projectFields('update'),
   validateRequest,
   projectController.update
 );
 
-router.delete('/:projectId', requireProjectAccess(Role.OWNER), projectController.delete);
+router.delete('/:projectId', requirePermission('project.delete'), projectController.delete);
 
 // An invitation grants MEMBER or ADMIN, never OWNER (and only the owner can invite an ADMIN).
 router.post(
   '/:projectId/members',
-  requireProjectAccess(Role.ADMIN),
+  requirePermission('member.manage'),
   [
     body('email').trim().toLowerCase().isEmail(),
     body('role').optional().isIn([Role.MEMBER, Role.ADMIN]).withMessage('Role must be MEMBER or ADMIN'),
@@ -85,20 +86,46 @@ router.post('/invitations/:invitationId/decline', projectController.declineInvit
 // Cancel a pending invitation, or send it again with another 7 days (expired ones too).
 router.delete(
   '/:projectId/invitations/:invitationId',
-  requireProjectAccess(Role.ADMIN),
+  requirePermission('member.manage'),
   projectController.cancelInvitation
 );
 
 router.post(
   '/:projectId/invitations/:invitationId/resend',
-  requireProjectAccess(Role.ADMIN),
+  requirePermission('member.manage'),
   projectController.resendInvitation
 );
 
 router.delete(
   '/:projectId/members/:userId',
-  requireProjectAccess(Role.ADMIN),
+  requirePermission('member.manage'),
   projectController.removeMember
 );
+
+// The owner makes a member an ADMIN or a MEMBER; the OWNER role only changes hands with /transfer.
+router.patch(
+  '/:projectId/members/:userId',
+  requirePermission('member.changeRole'),
+  [
+    allowOnlyFields('role'),
+    body('role').isIn([Role.MEMBER, Role.ADMIN]).withMessage('Role must be MEMBER or ADMIN'),
+  ],
+  validateRequest,
+  projectController.changeMemberRole
+);
+
+// The owner hands the project over to another member and stays as ADMIN.
+router.post(
+  '/:projectId/transfer',
+  requirePermission('project.transfer'),
+  [
+    allowOnlyFields('userId'),
+    body('userId').isUUID().withMessage('userId must be the ID of a member'),
+  ],
+  validateRequest,
+  projectController.transferOwnership
+);
+
+router.post('/:projectId/leave', requirePermission('project.read'), projectController.leave);
 
 export default router;

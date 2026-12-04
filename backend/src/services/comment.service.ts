@@ -6,6 +6,7 @@ import { realtime } from './realtime.service';
 import { userRepository } from '../repositories/user.repository';
 import { AppError } from '../middlewares/error.middleware';
 import { isUuid } from '../utils/id.utils';
+import { can } from '../config/permissions';
 
 /** The comment must be on the task in the URL, and that task must be part of the project in the URL. */
 const findCommentInTask = async (id: string, taskId: string, projectId: string) => {
@@ -71,9 +72,13 @@ export const commentService = {
     return commentRepository.update(id, taskId, content);
   },
 
+  // A comment is its author's: only they edit it. ADMIN and OWNER can also delete it (config/permissions.ts).
   delete: async (id: string, userId: string, taskId: string, projectId: string) => {
     const comment = await findCommentInTask(id, taskId, projectId);
-    if (comment.authorId !== userId) throw new AppError('Forbidden', 403);
+    if (comment.authorId !== userId) {
+      const member = await projectRepository.findMember(projectId, userId);
+      if (!can(member?.role, 'comment.deleteAny')) throw new AppError('Forbidden', 403);
+    }
     const deleted = await commentRepository.delete(id, taskId);
     await realtime.tasksChanged(projectId, [taskId]);
     return deleted;

@@ -154,10 +154,12 @@
                   (click)="toggleLabel(label.id)">
                   {{ label.name }}
                 </button>
-                <div class="label-chip-actions">
-                  <button type="button" class="label-action-btn" title="Editar" (click)="startEditLabel(label.id, label.name, label.color, $event)">✎</button>
-                  <button type="button" class="label-action-btn label-action-btn--danger" title="Eliminar" (click)="deleteLabel(label.id, label.name, $event)">✕</button>
-                </div>
+                @if (canManageLabels) {
+                  <div class="label-chip-actions">
+                    <button type="button" class="label-action-btn" title="Editar" (click)="startEditLabel(label.id, label.name, label.color, $event)">✎</button>
+                    <button type="button" class="label-action-btn label-action-btn--danger" title="Eliminar" (click)="deleteLabel(label.id, label.name, $event)">✕</button>
+                  </div>
+                }
               </div>
             }
           }

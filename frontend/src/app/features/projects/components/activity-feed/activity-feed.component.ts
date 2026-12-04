@@ -95,6 +95,10 @@ export class ActivityFeedComponent implements OnInit, OnDestroy {
       case 'member.invited':   return 'invitó a un miembro al proyecto';
       case 'member.joined':    return 'se unió al proyecto';
       case 'member.removed':   return 'eliminó a un miembro';
+      case 'member.left':      return 'salió del proyecto';
+      case 'member.role_changed':
+        return item.metadata?.['to'] === 'ADMIN' ? 'hizo administrador a' : 'hizo miembro a';
+      case 'project.transferred': return 'transfirió la propiedad del proyecto a';
       case 'project.created':  return 'creó el proyecto';
       case 'project.updated':  return 'actualizó el proyecto';
       default:                 return item.action;
@@ -112,6 +116,9 @@ export class ActivityFeedComponent implements OnInit, OnDestroy {
       'member.invited':      '✉',
       'member.joined':       '✓',
       'member.removed':      '−',
+      'member.left':         '↩',
+      'member.role_changed': '⇅',
+      'project.transferred': '♛',
       'project.created':     '★',
       'project.updated':     '⚙',
     };

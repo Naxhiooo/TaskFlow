@@ -1,6 +1,13 @@
 <div class="auth-form-wrapper">
   <h1 class="auth-title">Crear cuenta</h1>
-  <p class="auth-subtitle">Empieza a gestionar tus proyectos</p>
+  @if (invitation(); as inv) {
+    <p class="auth-subtitle">Te invitaron a <strong>{{ inv.projectName }}</strong>. Crea tu cuenta con el correo al que llegó la invitación: al verificarlo entrarás al proyecto.</p>
+  } @else {
+    <p class="auth-subtitle">Empieza a gestionar tus proyectos</p>
+  }
+  @if (invitationError()) {
+    <div class="alert alert-info">{{ invitationError() }}</div>
+  }
 
   <form
     [formGroup]="form"
@@ -69,6 +76,10 @@
   <app-oauth-buttons />
 
   <p class="auth-footer">
-    ¿Ya tienes cuenta? <a routerLink="/auth/login">Iniciar sesión</a>
+    @if (invitation()) {
+      ¿Ya tienes cuenta con ese correo? <a href="/auth/login" (click)="$event.preventDefault(); signInInstead()">Inicia sesión para unirte</a>
+    } @else {
+      ¿Ya tienes cuenta? <a routerLink="/auth/login">Iniciar sesión</a>
+    }
   </p>
 </div>

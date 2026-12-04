@@ -8,6 +8,7 @@ import { Role } from '@prisma/client';
 import app from '../app';
 import { prisma } from '../config/database.config';
 import { signAccessToken } from '../utils/jwt.utils';
+import { emailService } from '../services/email.service';
 
 // ── Mocks ──────────────────────────────────────────────────────────────
 jest.mock('../repositories/activity.repository', () => ({
@@ -72,6 +73,8 @@ runs('project access, end to end', () => {
     ids.projectA = await project('a', [['owner', Role.OWNER], ['admin', Role.ADMIN], ['member', Role.MEMBER], ['extra', Role.MEMBER]]);
     ids.projectB = await project('b', [['stranger', Role.OWNER]]);
     ids.projectC = await project('c', [['owner', Role.OWNER], ['admin', Role.ADMIN]]);
+    // For roles, ownership and leaving: 'extra' is an ADMIN here.
+    ids.projectD = await project('d', [['owner', Role.OWNER], ['admin', Role.ADMIN], ['member', Role.MEMBER], ['extra', Role.ADMIN]]);
 
     const task = async (projectId: string, creator: Who, title: string) =>
       (await prisma.task.create({ data: { title, projectId, creatorId: users[creator].id } })).id;
@@ -221,6 +224,123 @@ runs('project access, end to end', () => {
       expect(await call('admin', 'PUT', '/projects/:projectA', { name: 'B', slug: 'robado' })).toBe(422);
       expect(await call('admin', 'PUT', '/projects/:projectA', { members: { create: [{ userId: users.outsider.id, role: 'OWNER' }] } })).toBe(422);
       expect(await prisma.projectMember.count({ where: { projectId: ids.projectA, userId: users.outsider.id } })).toBe(0);
+    });
+  });
+
+  describe('the permission table', () => {
+    it.each([
+      ['PATCH',  '/projects/:projectA/labels/:labelA', { name: 'Renombrada', color: '#000000' }],
+      ['DELETE', '/projects/:projectA/labels/:labelA'],
+      ['PATCH',  '/projects/:projectD/members/:extraId', { role: 'MEMBER' }],
+    ])('a MEMBER gets 403: %s %s', async (method, template, ...body: unknown[]) => {
+      expect(await call('member', method, template, body[0])).toBe(403);
+    });
+
+    it('a MEMBER cannot hand the project over', async () => {
+      expect(await call('member', 'POST', '/projects/:projectD/transfer', { userId: users.member.id })).toBe(403);
+    });
+
+    it('a MEMBER creates labels', async () => {
+      expect(await call('member', 'POST', '/projects/:projectA/labels', { name: `${TAG} nueva`, color: '#123456' })).toBe(201);
+    });
+
+    it('an ADMIN renames labels, but neither changes roles, nor removes another ADMIN, nor hands the project over', async () => {
+      expect(await call('admin', 'PATCH', '/projects/:projectA/labels/:labelA', { name: 'A', color: '#111111' })).toBe(200);
+      expect(await call('admin', 'PATCH', '/projects/:projectD/members/:memberId', { role: 'ADMIN' })).toBe(403);
+      expect(await call('admin', 'DELETE', '/projects/:projectD/members/:extraId')).toBe(403);
+      expect(await call('admin', 'POST', '/projects/:projectD/transfer', { userId: users.member.id })).toBe(403);
+      expect((await prisma.projectMember.findMany({ where: { projectId: ids.projectD }, orderBy: { role: 'asc' } })).map((m) => m.role).sort())
+        .toEqual(['ADMIN', 'ADMIN', 'MEMBER', 'OWNER']);
+    });
+
+    it('a MEMBER cannot delete someone else\'s comment; an ADMIN can', async () => {
+      const comment = await prisma.comment.create({ data: { taskId: ids.ownerTask, authorId: users.owner.id, content: 'Para moderar' } });
+      const route = `/projects/:projectA/tasks/:ownerTask/comments/${comment.id}`;
+
+      expect(await call('member', 'DELETE', route)).toBe(403);
+      expect(await call('admin', 'DELETE', route)).toBe(200);
+      expect(await prisma.comment.findUnique({ where: { id: comment.id } })).toBeNull();
+    });
+  });
+
+  describe('roles, ownership and leaving', () => {
+    const roleIn = async (who: Who) =>
+      (await prisma.projectMember.findUnique({ where: { projectId_userId: { projectId: ids.projectD, userId: users[who].id } } }))?.role;
+
+    it('the owner makes a MEMBER an ADMIN, and removes an ADMIN', async () => {
+      expect(await call('owner', 'PATCH', '/projects/:projectD/members/:memberId', { role: 'ADMIN' })).toBe(200);
+      expect(await roleIn('member')).toBe('ADMIN');
+      expect(await call('owner', 'PATCH', '/projects/:projectD/members/:memberId', { role: 'MEMBER' })).toBe(200);
+      expect(await call('owner', 'DELETE', '/projects/:projectD/members/:extraId')).toBe(200);
+      expect(await roleIn('extra')).toBeUndefined();
+    });
+
+    it('the owner cannot leave, hands the project over, stays as ADMIN and can then leave', async () => {
+      expect(await call('owner', 'POST', '/projects/:projectD/leave')).toBe(400);
+
+      expect(await call('owner', 'POST', '/projects/:projectD/transfer', { userId: users.admin.id })).toBe(200);
+      expect(await roleIn('admin')).toBe('OWNER');
+      expect(await roleIn('owner')).toBe('ADMIN');
+      expect(await prisma.projectMember.count({ where: { projectId: ids.projectD, role: 'OWNER' } })).toBe(1);
+
+      expect(await call('owner', 'POST', '/projects/:projectD/leave')).toBe(200);
+      expect(await roleIn('owner')).toBeUndefined();
+      expect(await call('admin', 'POST', '/projects/:projectD/leave')).toBe(400);
+    });
+  });
+
+  describe('inviting an address without an account', () => {
+    const NEWCOMER = `${TAG}-nadie@example.test`;
+    const invite = async (email: string) => {
+      const res = await fetch(`${base}/api/v1/projects/${ids.projectD}/members`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${users.admin.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      return { status: res.status, body: (await res.json()) as { data: Record<string, unknown> } };
+    };
+    const post = async (route: string, body: unknown) => {
+      const res = await fetch(`${base}/api/v1${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      return { status: res.status, body: (await res.json()) as { data: Record<string, unknown> | null } };
+    };
+
+    it('answers exactly as for an address with an account', async () => {
+      const withAccount = await invite(users.stranger.email);
+      const withoutAccount = await invite(NEWCOMER);
+
+      expect([withAccount.status, withoutAccount.status]).toEqual([201, 201]);
+      expect(Object.keys(withoutAccount.body.data).sort()).toEqual(Object.keys(withAccount.body.data).sort());
+      expect(withoutAccount.body.data).not.toHaveProperty('token');
+      const [, , , , options] = (emailService.sendInvitationEmail as jest.Mock).mock.calls.at(-1)!;
+      expect(options).toEqual({ hasAccount: false });
+    });
+
+    it('shows the invitation behind a link, and nothing for an unknown one', async () => {
+      const { token } = (await prisma.projectInvitation.findFirst({ where: { email: NEWCOMER, projectId: ids.projectD } }))!;
+
+      const preview = await post('/invitations/preview', { token });
+      expect(preview.status).toBe(200);
+      expect(preview.body.data).toEqual({ email: NEWCOMER, projectName: 'd', role: 'MEMBER', expired: false });
+      expect((await post('/invitations/preview', { token: 'f'.repeat(64) })).status).toBe(404);
+    });
+
+    it('joins the project when the new account verifies its address, with the link and the password', async () => {
+      const { token: invitationToken } = (await prisma.projectInvitation.findFirst({ where: { email: NEWCOMER, projectId: ids.projectD } }))!;
+
+      const registered = await post('/auth/register', { name: 'ZZ nadie', email: NEWCOMER, password: 'Propia-1234', invitationToken });
+      expect(registered.status).toBe(201);
+      const [, , verificationToken, carried] = (emailService.sendVerificationEmail as jest.Mock).mock.calls.at(-1)!;
+      expect(carried).toBe(invitationToken);
+
+      expect((await post('/auth/verify-email', { token: verificationToken, password: 'Otra-clave-1', invitationToken })).status).toBe(400);
+      const verified = await post('/auth/verify-email', { token: verificationToken, password: 'Propia-1234', invitationToken });
+
+      expect(verified.status).toBe(200);
+      expect(verified.body.data).toMatchObject({ projectId: ids.projectD });
+      const user = await prisma.user.findUnique({ where: { email: NEWCOMER } });
+      expect(await prisma.projectMember.findUnique({ where: { projectId_userId: { projectId: ids.projectD, userId: user!.id } } }))
+        .toMatchObject({ role: 'MEMBER' });
+      expect((await prisma.projectInvitation.findFirst({ where: { email: NEWCOMER } }))?.status).toBe('ACCEPTED');
     });
   });
 

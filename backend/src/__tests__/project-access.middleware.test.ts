@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { Role } from '@prisma/client';
 import { prisma } from '../config/database.config';
-import { requireProjectAccess, requireTaskAccess, requireTaskInProject } from '../middlewares/project-access.middleware';
+import { requireProjectAccess, requirePermission, requireTaskAccess, requireTaskInProject } from '../middlewares/project-access.middleware';
 
 // ── Mocks ──────────────────────────────────────────────────────────────
 jest.mock('../config/database.config', () => ({
@@ -77,6 +77,17 @@ describe('requireProjectAccess', () => {
     const out = await run(requireProjectAccess(), { projectId: PROJECT });
 
     expect(out).toEqual({ next: true, error: failure });
+  });
+});
+
+describe('requirePermission', () => {
+  it('asks for the role the permission table gives the action', async () => {
+    findMember.mockResolvedValue({ role: Role.MEMBER });
+    expect((await run(requirePermission('label.manage'), { projectId: PROJECT })).status).toBe(403);
+
+    findMember.mockResolvedValue({ role: Role.ADMIN });
+    expect(await run(requirePermission('label.manage'), { projectId: PROJECT })).toEqual({ next: true, error: undefined });
+    expect((await run(requirePermission('project.transfer'), { projectId: PROJECT })).status).toBe(403);
   });
 });
 

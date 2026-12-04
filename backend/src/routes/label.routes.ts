@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { body } from 'express-validator';
 import { labelController } from '../controllers/label.controller';
 import { authenticate } from '../middlewares/auth.middleware';
-import { requireProjectAccess, requireTaskAccess } from '../middlewares/project-access.middleware';
+import { requireProjectAccess, requirePermission, requireTaskAccess } from '../middlewares/project-access.middleware';
 import { validateRequest } from '../middlewares/validation.middleware';
 
 const router = Router({ mergeParams: true });
@@ -17,10 +17,11 @@ const labelValidation = [
     .trim().matches(/^#[0-9a-fA-F]{6}$/).withMessage('Color must be a hex color'),
 ];
 
+// Any member creates labels; renaming or deleting one changes every task that carries it (config/permissions.ts).
 router.get('/',            labelController.getAll);
 router.post('/',           labelValidation, validateRequest, labelController.create);
-router.patch('/:labelId',  labelValidation, validateRequest, labelController.update);
-router.delete('/:labelId', labelController.delete);
+router.patch('/:labelId',  requirePermission('label.manage'), labelValidation, validateRequest, labelController.update);
+router.delete('/:labelId', requirePermission('label.manage'), labelController.delete);
 
 // Task ↔ label assignment (nested under tasks). Changing a task's labels follows the same rule as editing
 // the task: it must belong to :projectId, and a MEMBER can only change their own tasks.

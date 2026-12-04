@@ -77,6 +77,29 @@ export const projectRepository = {
       data: { role },
     }),
 
+  /**
+   * The owner hands the project over and stays as ADMIN, both or neither: a project always has exactly one
+   * owner. False when `fromUserId` is no longer the owner or `toUserId` no longer a member (nothing changes).
+   */
+  transferOwnership: async (projectId: string, fromUserId: string, toUserId: string): Promise<boolean> => {
+    const NOT_DONE = 'transfer-not-done';
+    try {
+      await prisma.$transaction(async (tx) => {
+        const demoted = await tx.projectMember.updateMany({
+          where: { projectId, userId: fromUserId, role: Role.OWNER }, data: { role: Role.ADMIN },
+        });
+        const promoted = await tx.projectMember.updateMany({
+          where: { projectId, userId: toUserId, role: { not: Role.OWNER } }, data: { role: Role.OWNER },
+        });
+        if (demoted.count !== 1 || promoted.count !== 1) throw new Error(NOT_DONE);
+      });
+      return true;
+    } catch (err) {
+      if (err instanceof Error && err.message === NOT_DONE) return false;
+      throw err;
+    }
+  },
+
   // Leaving a project also drops the person's assignments on its tasks (so they stop showing on the cards
   // and stop bringing notifications), and declines any invitation to it still pending for their address,
   // so it cannot be used to come back.

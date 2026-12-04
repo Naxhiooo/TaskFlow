@@ -8,6 +8,9 @@ export type ActivityAction =
   | 'member.invited'
   | 'member.joined'
   | 'member.removed'
+  | 'member.left'
+  | 'member.role_changed'
+  | 'project.transferred'
   | 'project.created'
   | 'project.updated';
 

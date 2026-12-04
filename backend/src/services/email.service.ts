@@ -21,12 +21,58 @@ export const escapeHtml = (value: string): string =>
 export const oneLine = (value: string): string =>
   value.replace(/\p{Cc}+/gu, ' ').replace(/\s+/g, ' ').trim();
 
+/**
+ * The invitation for someone without an account: a link to create one, which carries the invitation (in the
+ * fragment, which browsers never send to a server). Verifying the new account joins the project.
+ */
+const sendSignUpInvitation = async (to: string, inviterName: string, projectName: string, token: string): Promise<void> => {
+  const signUpUrl = `${env.cors.frontendUrl}/auth/register#invitation=${encodeURIComponent(token)}`;
+  const inviter   = escapeHtml(inviterName);
+  const project   = escapeHtml(projectName);
+
+  await transporter.sendMail({
+    from:    env.smtp.from,
+    to,
+    subject: `${inviterName} te invitó a "${projectName}" en TaskFlow`,
+    text: [
+      `${inviterName} te invitó a colaborar en el proyecto "${projectName}" en TaskFlow.`,
+      '',
+      `Crea tu cuenta con este correo para unirte: ${signUpUrl}`,
+      '',
+      `Al verificar tu correo entrarás al proyecto. La invitación vence en 7 días. Si no conoces a ${inviterName}, ignora este correo.`,
+    ].join('\n'),
+    html: `
+      <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; color: #1a1a2e;">
+        <h2 style="color: #6c63ff;">Tienes una nueva invitación</h2>
+        <p><strong>${inviter}</strong> te invitó a colaborar en el proyecto <strong>"${project}"</strong> en TaskFlow.</p>
+        <p>Crea tu cuenta con este correo: al verificarlo entrarás al proyecto.</p>
+        <a href="${escapeHtml(signUpUrl)}"
+           style="display:inline-block; margin: 24px 0; padding: 12px 28px;
+                  background: #6c63ff; color: #fff; border-radius: 8px;
+                  text-decoration: none; font-weight: 600;">
+          Crear cuenta y unirme
+        </a>
+        <p style="color: #888; font-size: 13px;">
+          La invitación vence en 7 días. Si no conoces a ${inviter}, ignora este correo.
+        </p>
+        <hr style="border: none; border-top: 1px solid #eee; margin: 24px 0;" />
+        <p style="color: #aaa; font-size: 12px;">TaskFlow — Gestión de proyectos</p>
+      </div>
+    `,
+  });
+};
+
 export const emailService = {
-  sendInvitationEmail: async (to: string, inviterRawName: string, projectRawName: string, token: string): Promise<void> => {
-    const joinUrl     = `${env.cors.frontendUrl}/projects/join?token=${token}`;
-    const declineUrl  = `${env.cors.frontendUrl}/projects/join?token=${token}&action=decline`;
+  /** Someone with an account gets links to accept or decline; anyone else, a link to create the account. */
+  sendInvitationEmail: async (
+    to: string, inviterRawName: string, projectRawName: string, token: string, { hasAccount } = { hasAccount: true },
+  ): Promise<void> => {
     const inviterName = oneLine(inviterRawName);
     const projectName = oneLine(projectRawName);
+    if (!hasAccount) return sendSignUpInvitation(to, inviterName, projectName, token);
+
+    const joinUrl     = `${env.cors.frontendUrl}/projects/join?token=${token}`;
+    const declineUrl  = `${env.cors.frontendUrl}/projects/join?token=${token}&action=decline`;
     const inviter     = escapeHtml(inviterName);
     const project     = escapeHtml(projectName);
 
@@ -71,8 +117,10 @@ export const emailService = {
   },
 
 
-  sendVerificationEmail: async (to: string, rawName: string, token: string): Promise<void> => {
-    const verifyUrl = `${env.cors.frontendUrl}/auth/verify-email?token=${token}`;
+  /** With `invitationToken` (they registered through an invitation), the link carries it: verifying joins the project. */
+  sendVerificationEmail: async (to: string, rawName: string, token: string, invitationToken?: string): Promise<void> => {
+    const invitation = invitationToken ? `#invitation=${encodeURIComponent(invitationToken)}` : '';
+    const verifyUrl = `${env.cors.frontendUrl}/auth/verify-email?token=${token}${invitation}`;
     const name      = oneLine(rawName);
 
     await transporter.verify().catch((err) => { throw new Error(`SMTP connection failed: ${err.message}`); });

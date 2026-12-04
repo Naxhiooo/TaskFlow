@@ -55,6 +55,7 @@ jest.mock('../controllers/project.controller', () => {
   return {
     projectController: {
       getAll: ok(), getById: ok(), create: ok(), update: ok(), delete: ok(), inviteMember: ok(), cancelInvitation: ok(), resendInvitation: ok(), removeMember: ok(),
+      changeMemberRole: ok(), transferOwnership: ok(), leave: ok(), previewInvitation: ok(),
       acceptInvitation: ok(), declineInvitation: ok(), acceptInvitationById: ok(), declineInvitationById: ok(),
     },
   };
@@ -252,6 +253,24 @@ describe('project routes', () => {
 
     expect(res.status).toBe(200);
     expect(projectController.inviteMember).toHaveBeenCalled();
+  });
+
+  it('lets only the owner change roles or hand the project over, and only to MEMBER or ADMIN', async () => {
+    expect((await json('PATCH', `/projects/${PROJECT}/members/${PROJECT}`, { role: 'ADMIN' })).status).toBe(403);
+    expect((await json('POST', `/projects/${PROJECT}/transfer`, { userId: PROJECT })).status).toBe(403);
+
+    (prisma.projectMember.findUnique as jest.Mock).mockResolvedValue({ role: 'OWNER' });
+    expect((await json('PATCH', `/projects/${PROJECT}/members/${PROJECT}`, { role: 'OWNER' })).status).toBe(422);
+    expect((await json('PATCH', `/projects/${PROJECT}/members/${PROJECT}`, { role: 'ADMIN', userId: 'x' })).status).toBe(422);
+    expect((await json('PATCH', `/projects/${PROJECT}/members/${PROJECT}`, { role: 'ADMIN' })).status).toBe(200);
+    expect((await json('POST', `/projects/${PROJECT}/transfer`, { userId: 'not-an-id' })).status).toBe(422);
+    expect((await json('POST', `/projects/${PROJECT}/transfer`, { userId: PROJECT })).status).toBe(200);
+  });
+
+  it('lets any member leave', async () => {
+    (prisma.projectMember.findUnique as jest.Mock).mockResolvedValue({ role: 'MEMBER' });
+
+    expect((await send('POST', `/projects/${PROJECT}/leave`)).status).toBe(200);
   });
 
   it('refuses a project name with line breaks', async () => {

@@ -15,6 +15,7 @@ import { IProjectMember } from '../../../../shared/interfaces/project.interface'
 import { parseApiError } from '../../../../shared/utils/api-error.utils';
 import { isReportedGlobally } from '../../../../core/interceptors/error.interceptor';
 import { toDateOnly } from '../../../../shared/utils/date-only.utils';
+import { can } from '../../../../shared/utils/permissions';
 
 const PRESET_COLORS = ['#ef4444','#f97316','#eab308','#22c55e','#3b82f6','#8b5cf6','#ec4899'];
 
@@ -117,10 +118,13 @@ export class TaskModalComponent implements OnInit {
 
   get isEdit(): boolean { return !!this.task; }
 
+  /** Renaming, recoloring or deleting a label changes every task that carries it: ADMIN and OWNER. */
+  get canManageLabels(): boolean { return can(this.currentUserRole, 'label.manage'); }
+
   /** Whether the current user can delete this task */
   get canDelete(): boolean {
     if (!this.task) return false;
-    if (this.currentUserRole === 'OWNER' || this.currentUserRole === 'ADMIN') return true;
+    if (can(this.currentUserRole, 'task.editAny')) return true;
     const myId = this.auth.currentUser()?.id;
     if (!myId) return false;
     return this.task.creatorId === myId ||

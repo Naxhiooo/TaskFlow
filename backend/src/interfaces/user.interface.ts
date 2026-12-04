@@ -25,6 +25,11 @@ export interface ICreateUserDto {
   password: string;
 }
 
+export interface IRegisterDto extends ICreateUserDto {
+  /** The invitation that brought them (from its email link): verifying the address accepts it. */
+  invitationToken?: string;
+}
+
 export interface IUpdateUserDto {
   name?: string;
   avatarUrl?: string;

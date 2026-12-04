@@ -366,6 +366,13 @@ ul { list-style: none; }
 .role--member { color: var(--color-text-muted); }
 .role--pending { color: #64748b; }
 .member-item--pending { opacity: .7; border-style: dashed; }
+.member-role-select {
+  background: var(--color-bg); border: 1px solid var(--color-border); border-radius: 10px;
+  color: var(--color-text); font-size: 12px; font-weight: 600; padding: 3px 8px;
+}
+.member-hint { margin-top: 16px; font-size: 12px; color: var(--color-text-muted); }
+.member-list .section-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.member-list .section-header .btn-sm { align-self: auto; }
 .member-avatar--pending { background: var(--color-border); color: var(--color-text-muted); }
 .invite-feedback { font-size: 13px; margin: -16px 0 16px; }
 .invite-feedback--error   { color: #fca5a5; }

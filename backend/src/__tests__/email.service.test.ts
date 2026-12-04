@@ -43,6 +43,22 @@ describe('emails with names chosen by users', () => {
     ]);
   });
 
+  it('invites someone without an account to create one, with the invitation in the link\'s fragment', async () => {
+    await emailService.sendInvitationEmail('nueva@test.dev', '<b>Eve</b>', 'Web', 'tok/en', { hasAccount: false });
+
+    const { html, text } = lastMail();
+    expect(text).toContain('/auth/register#invitation=tok%2Fen');
+    expect(text).not.toContain('/projects/join');
+    expect(html).toContain('&lt;b&gt;Eve&lt;/b&gt;');
+    expect(html).not.toContain('<b>Eve</b>');
+  });
+
+  it('carries the invitation, in the fragment, in the verification link of someone who registered through one', async () => {
+    await emailService.sendVerificationEmail('nueva@test.dev', 'Nueva', 'token456', 'inv-token');
+
+    expect(lastMail().text).toContain('/auth/verify-email?token=token456#invitation=inv-token');
+  });
+
   it('cannot add markup to the verification email through the user name', async () => {
     await emailService.sendVerificationEmail('victima@test.dev', '<img src=x onerror=alert(1)>', 'token456');
 

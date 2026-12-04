@@ -61,6 +61,34 @@ export const projectController = {
     } catch (err) { next(err); }
   },
 
+  changeMemberRole: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const member = await projectService.changeMemberRole(req.params['projectId'], req.auth!.sub, req.params['userId'], req.body.role);
+      sendSuccess(res, member, 'Member role changed');
+    } catch (err) { next(err); }
+  },
+
+  transferOwnership: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      await projectService.transferOwnership(req.params['projectId'], req.auth!.sub, req.body.userId);
+      sendSuccess(res, null, 'Ownership transferred');
+    } catch (err) { next(err); }
+  },
+
+  leave: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      await projectService.leave(req.params['projectId'], req.auth!.sub);
+      sendSuccess(res, null, 'Left the project');
+    } catch (err) { next(err); }
+  },
+
+  previewInvitation: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const invitation = await projectService.previewInvitation(req.body.token);
+      sendSuccess(res, invitation, 'Invitation');
+    } catch (err) { next(err); }
+  },
+
   removeMember: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       await projectService.removeMember(req.params['projectId'], req.auth!.sub, req.params['userId']);
