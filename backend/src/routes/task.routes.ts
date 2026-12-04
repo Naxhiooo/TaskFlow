@@ -2,7 +2,9 @@ import { Router } from 'express';
 import { body, query } from 'express-validator';
 import { taskController } from '../controllers/task.controller';
 import { authenticate } from '../middlewares/auth.middleware';
-import { requireProjectAccess, requireTaskAccess, requireTaskInProject } from '../middlewares/project-access.middleware';
+import {
+  requireArchivedTaskAccess, requireProjectAccess, requireTaskAccess, requireTaskInProject,
+} from '../middlewares/project-access.middleware';
 import { validateRequest } from '../middlewares/validation.middleware';
 import { TaskStatus, TaskPriority } from '@prisma/client';
 
@@ -81,6 +83,8 @@ router.put(
   taskController.update
 );
 
+// Deleting archives the task; whoever could delete it can restore it until the purge, 30 days later.
 router.delete('/:taskId', requireTaskAccess, taskController.delete);
+router.post('/:taskId/restore', requireArchivedTaskAccess, taskController.restore);
 
 export default router;

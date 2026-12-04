@@ -57,7 +57,7 @@ export const statsController = {
 
       const [tasks, members, flow] = await Promise.all([
         prisma.task.findMany({
-          where: { projectId },
+          where: { projectId, archivedAt: null },
           include: { assignees: { include: { user: { select: { id: true, name: true, avatarUrl: true } } } } },
         }),
         prisma.projectMember.findMany({

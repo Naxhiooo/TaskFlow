@@ -33,6 +33,15 @@ export interface IProject {
   doneTasksCount?: number;
 }
 
+/** A deleted project its owner can still restore, until `purgeAt`. */
+export interface IArchivedProject {
+  id:          string;
+  name:        string;
+  description: string | null;
+  archivedAt:  string;
+  purgeAt:     string;
+}
+
 export interface ICreateProjectRequest {
   name: string;
   description?: string;

@@ -79,6 +79,9 @@ export class ActivityFeedComponent implements OnInit, OnDestroy {
       case 'task.status_changed': return 'cambió el estado de';
       case 'task.deleted':        return 'eliminó la tarea';
       case 'task.created':        return 'creó la tarea';
+      case 'task.restored':       return 'restauró la tarea';
+      case 'project.archived':    return 'eliminó el proyecto';
+      case 'project.restored':    return 'restauró el proyecto';
       case 'task.assigned':       return 'asignó';
       case 'task.updated':
         if (keys.length === 1) {
@@ -117,6 +120,9 @@ export class ActivityFeedComponent implements OnInit, OnDestroy {
       'member.joined':       '✓',
       'member.removed':      '−',
       'member.left':         '↩',
+      'task.restored':       '↺',
+      'project.archived':    '🗑',
+      'project.restored':    '↺',
       'member.role_changed': '⇅',
       'project.transferred': '♛',
       'project.created':     '★',

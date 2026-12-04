@@ -12,6 +12,7 @@ import { logger } from '../utils/logger.utils';
 import { AppError } from '../middlewares/error.middleware';
 import { generateSlug } from '../utils/slug.utils';
 import { can, outranks } from '../config/permissions';
+import { purgeDate } from '../config/archive';
 import { ICreateProjectDto, IUpdateProjectDto, IInviteMemberDto } from '../interfaces/project.interface';
 
 // Invitations grant MEMBER or ADMIN, never OWNER. Older invitations could still carry OWNER (the role
@@ -101,10 +102,36 @@ export const projectService = {
     return updated;
   },
 
-  delete: async (id: string) => {
-    await projectService.getById(id);
-    return projectRepository.delete(id);
+  /**
+   * Deleting a project archives it, once its owner types its name again: it disappears for every member, the
+   * owner can restore it, and the daily purge removes it with everything in it ARCHIVE_RETENTION_DAYS later.
+   */
+  delete: async (id: string, userId: string, confirmName: unknown) => {
+    const project = await projectService.getById(id);
+    if (typeof confirmName !== 'string' || confirmName.trim() !== project.name.trim()) {
+      throw new AppError('Escribe el nombre exacto del proyecto para confirmar.', 400);
+    }
+    const { archivedAt } = await projectRepository.archive(id);
+    realtime.closeProject(id);
+    await activityRepository.create({
+      action: 'project.archived', projectId: id,
+      userId, entityId: id, entityType: 'project', metadata: { name: project.name },
+    });
+    return { id, archivedAt, purgeAt: purgeDate(archivedAt!) };
   },
+
+  restore: async (id: string, userId: string) => {
+    const project = await projectRepository.restore(id);
+    await activityRepository.create({
+      action: 'project.restored', projectId: id,
+      userId, entityId: id, entityType: 'project', metadata: { name: project.name },
+    });
+    return project;
+  },
+
+  /** The deleted projects the user owns, with the day the purge removes each. */
+  getArchived: async (userId: string) =>
+    (await projectRepository.findArchivedOwnedBy(userId)).map((project) => ({ ...project, purgeAt: purgeDate(project.archivedAt!) })),
 
   /**
    * Invites an address, whether or not it has an account, and answers the same either way: inviting does not
@@ -189,6 +216,7 @@ export const projectService = {
     const invitation = await invitationRepository.findByToken(token);
     if (!invitation || invitation.status !== 'PENDING') throw new AppError('Invitación no válida o ya utilizada.', 400);
     if (invitation.expiresAt < new Date()) throw new AppError('La invitación ha expirado.', 400);
+    if (invitation.project?.archivedAt) throw new AppError('Ese proyecto fue eliminado.', 400);
 
     const user = await userRepository.findById(userId);
     if (!user || user.email !== invitation.email) throw new AppError('Esta invitación no corresponde a tu cuenta.', 403);
@@ -241,6 +269,7 @@ export const projectService = {
     const invitation = await invitationRepository.findById(invitationId);
     if (!invitation || invitation.status !== 'PENDING') throw new AppError('Invitación no válida o ya utilizada.', 400);
     if (invitation.expiresAt < new Date()) throw new AppError('La invitación ha expirado.', 400);
+    if (invitation.project?.archivedAt) throw new AppError('Ese proyecto fue eliminado.', 400);
 
     const user = await userRepository.findById(userId);
     if (!user || user.email !== invitation.email) throw new AppError('Esta invitación no corresponde a tu cuenta.', 403);
@@ -390,7 +419,9 @@ export const projectService = {
    */
   previewInvitation: async (token: string) => {
     const invitation = await invitationRepository.findByToken(token);
-    if (!invitation || invitation.status !== 'PENDING') throw new AppError('Esta invitación ya no es válida.', 404);
+    if (!invitation || invitation.status !== 'PENDING' || invitation.project.archivedAt) {
+      throw new AppError('Esta invitación ya no es válida.', 404);
+    }
     return {
       email:       invitation.email,
       projectName: invitation.project.name,

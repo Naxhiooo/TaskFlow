@@ -39,8 +39,9 @@ const taskInclude = {
 // Single tasks are always read and written through their project: an ID that belongs to another project
 // matches nothing.
 export const taskRepository = {
+  // Deleted (archived) tasks are left out everywhere, but where restoring them.
   findById: (id: string, projectId: string) =>
-    prisma.task.findFirst({ where: { id, projectId }, include: taskInclude }),
+    prisma.task.findFirst({ where: { id, projectId, archivedAt: null }, include: taskInclude }),
 
   /**
    * The tasks assigned to the user that are not done, in the projects they are a member of: the soonest due
@@ -50,8 +51,9 @@ export const taskRepository = {
     prisma.task.findMany({
       where: {
         status: { not: TaskStatus.DONE },
+        archivedAt: null,
         assignees: { some: { userId } },
-        project: { members: { some: { userId } } },
+        project: { archivedAt: null, members: { some: { userId } } },
       },
       select: {
         id: true, title: true, status: true, priority: true, dueDate: true, projectId: true, updatedAt: true,
@@ -62,11 +64,11 @@ export const taskRepository = {
     }),
 
   findManyByIds: (ids: string[], projectId: string) =>
-    prisma.task.findMany({ where: { id: { in: ids }, projectId }, include: taskInclude }),
+    prisma.task.findMany({ where: { id: { in: ids }, projectId, archivedAt: null }, include: taskInclude }),
 
   /** The IDs of the project's tasks the user is assigned to. */
   idsAssignedTo: async (userId: string, projectId: string): Promise<string[]> =>
-    (await prisma.task.findMany({ where: { projectId, assignees: { some: { userId } } }, select: { id: true } }))
+    (await prisma.task.findMany({ where: { projectId, archivedAt: null, assignees: { some: { userId } } }, select: { id: true } }))
       .map((task) => task.id),
 
   findByProject: async (
@@ -78,6 +80,7 @@ export const taskRepository = {
     return prisma.task.findMany({
       where: {
         projectId,
+        archivedAt: null,
         ...(filters?.status   && { status: filters.status }),
         ...(filters?.priority && { priority: filters.priority }),
         ...(filters?.assigneeId && { assignees: { some: { userId: filters.assigneeId } } }),
@@ -119,7 +122,7 @@ export const taskRepository = {
         updatedAt: { gte: expectedUpdatedAt, lt: new Date(expectedUpdatedAt.getTime() + 1) },
       };
       const { count } = await tx.task.updateMany({
-        where: { id, projectId, ...version },
+        where: { id, projectId, archivedAt: null, ...version },
         data: {
           ...(data.title       !== undefined && { title: data.title }),
           ...(data.description !== undefined && { description: data.description }),
@@ -138,9 +141,21 @@ export const taskRepository = {
           await tx.taskAssignee.createMany({ data: data.assigneeIds.map((userId) => ({ taskId: id, userId })) });
         }
       }
-      return tx.task.findFirst({ where: { id, projectId }, include: taskInclude });
+      return tx.task.findFirst({ where: { id, projectId, archivedAt: null }, include: taskInclude });
     }),
 
-  delete: (id: string, projectId: string) =>
-    prisma.task.delete({ where: { id, projectId } }),
+  /** Deleting a task archives it. False when it was not there, or was already deleted. */
+  archive: async (id: string, projectId: string): Promise<boolean> =>
+    (await prisma.task.updateMany({ where: { id, projectId, archivedAt: null }, data: { archivedAt: new Date() } })).count === 1,
+
+  /** False when there was no deleted task with that ID in the project. */
+  restore: async (id: string, projectId: string): Promise<boolean> =>
+    (await prisma.task.updateMany({ where: { id, projectId, archivedAt: { not: null } }, data: { archivedAt: null } })).count === 1,
+
+  archivedIdsBefore: async (cutoff: Date): Promise<string[]> =>
+    (await prisma.task.findMany({ where: { archivedAt: { lt: cutoff } }, select: { id: true } })).map((task) => task.id),
+
+  /** For good, with their comments, labels and assignments (the purge of archived tasks). */
+  purge: (ids: string[]) =>
+    prisma.task.deleteMany({ where: { id: { in: ids }, archivedAt: { not: null } } }),
 };

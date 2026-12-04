@@ -365,6 +365,61 @@ describe('projectService.transferOwnership', () => {
   });
 });
 
+describe('projectService.delete and restore', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (projectRepository.findById as jest.Mock).mockResolvedValue({ id: PROJECT, name: 'Web ', members: [], invitations: [] });
+    (projectRepository.archive as jest.Mock).mockResolvedValue({ id: PROJECT, archivedAt: new Date('2026-12-04T10:00:00Z') });
+  });
+
+  it('archives the project once its name is typed again, and says when it will be purged', async () => {
+    const result = await projectService.delete(PROJECT, 'owner-1', '  Web');
+
+    expect(projectRepository.archive).toHaveBeenCalledWith(PROJECT);
+    expect(projectRepository.delete).not.toHaveBeenCalled();
+    expect(realtime.closeProject).toHaveBeenCalledWith(PROJECT);
+    expect(activityRepository.create).toHaveBeenCalledWith(expect.objectContaining({ action: 'project.archived' }));
+    expect(result).toEqual({ id: PROJECT, archivedAt: new Date('2026-12-04T10:00:00Z'), purgeAt: new Date('2027-01-03T10:00:00Z') });
+  });
+
+  it.each([['another name', 'Otro'], ['no name', undefined], ['the name with other capitals', 'web']])(
+    'archives nothing with %s', async (_case, typed) => {
+      await expect(projectService.delete(PROJECT, 'owner-1', typed))
+        .rejects.toThrow(new AppError('Escribe el nombre exacto del proyecto para confirmar.', 400));
+      expect(projectRepository.archive).not.toHaveBeenCalled();
+    },
+  );
+
+  it('restores it, and logs it', async () => {
+    (projectRepository.restore as jest.Mock).mockResolvedValue({ id: PROJECT, name: 'Web', archivedAt: null });
+
+    await projectService.restore(PROJECT, 'owner-1');
+
+    expect(projectRepository.restore).toHaveBeenCalledWith(PROJECT);
+    expect(activityRepository.create).toHaveBeenCalledWith(expect.objectContaining({ action: 'project.restored' }));
+  });
+
+  it('lists the owner\'s deleted projects with the day each will be purged', async () => {
+    (projectRepository.findArchivedOwnedBy as jest.Mock).mockResolvedValue([
+      { id: 'p1', name: 'Viejo', description: null, archivedAt: new Date('2026-12-01T00:00:00Z') },
+    ]);
+
+    expect(await projectService.getArchived('owner-1')).toEqual([
+      { id: 'p1', name: 'Viejo', description: null, archivedAt: new Date('2026-12-01T00:00:00Z'), purgeAt: new Date('2026-12-31T00:00:00Z') },
+    ]);
+  });
+
+  it('refuses invitations to a deleted project', async () => {
+    (invitationRepository.findById as jest.Mock).mockResolvedValue({
+      id: 'inv-1', status: 'PENDING', expiresAt: new Date(Date.now() + 60_000), email: 'x@test.dev', projectId: PROJECT,
+      project: { archivedAt: new Date() },
+    });
+
+    await expect(projectService.acceptInvitationById('inv-1', 'user-7')).rejects.toThrow(new AppError('Ese proyecto fue eliminado.', 400));
+    expect(projectRepository.addMember).not.toHaveBeenCalled();
+  });
+});
+
 describe('projectService.previewInvitation', () => {
   beforeEach(() => jest.clearAllMocks());
 

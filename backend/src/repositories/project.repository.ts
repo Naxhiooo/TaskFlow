@@ -22,7 +22,9 @@ export const projectRepository = {
   /** ID and name of the projects among `ids` that the user is a member of. */
   findNamesForMember: async (userId: string, ids: string[]): Promise<Array<{ id: string; name: string }>> =>
     ids.length
-      ? prisma.project.findMany({ where: { id: { in: ids }, members: { some: { userId } } }, select: { id: true, name: true } })
+      ? prisma.project.findMany({
+        where: { id: { in: ids }, archivedAt: null, members: { some: { userId } } }, select: { id: true, name: true },
+      })
       : [],
 
   findBySlug: (slug: string) =>
@@ -30,19 +32,38 @@ export const projectRepository = {
 
   findByUserId: async (userId: string) => {
     const projects = await prisma.project.findMany({
-      where: { members: { some: { userId } } },
-      include: { members: { include: memberInclude }, _count: { select: { tasks: true } } },
+      where: { archivedAt: null, members: { some: { userId } } },
+      include: { members: { include: memberInclude }, _count: { select: { tasks: { where: { archivedAt: null } } } } },
       orderBy: { updatedAt: 'desc' },
     });
     if (!projects.length) return [];
+    // Deleted (archived) tasks do not count.
     const doneCounts = await prisma.task.groupBy({
       by: ['projectId'],
-      where: { projectId: { in: projects.map((p) => p.id) }, status: 'DONE' },
+      where: { projectId: { in: projects.map((p) => p.id) }, status: 'DONE', archivedAt: null },
       _count: { id: true },
     });
     const doneMap = Object.fromEntries(doneCounts.map((r) => [r.projectId, r._count.id]));
     return projects.map((p) => ({ ...p, doneTasksCount: doneMap[p.id] ?? 0 }));
   },
+
+  /** Deleting a project archives it: hidden from everyone until its owner restores it or the purge removes it. */
+  archive: (id: string) =>
+    prisma.project.update({ where: { id }, data: { archivedAt: new Date() }, select: { id: true, archivedAt: true } }),
+
+  restore: (id: string) =>
+    prisma.project.update({ where: { id }, data: { archivedAt: null }, select: { id: true, name: true, archivedAt: true } }),
+
+  /** The deleted projects the user owns, the latest first. */
+  findArchivedOwnedBy: (userId: string) =>
+    prisma.project.findMany({
+      where:   { archivedAt: { not: null }, members: { some: { userId, role: Role.OWNER } } },
+      select:  { id: true, name: true, description: true, archivedAt: true },
+      orderBy: { archivedAt: 'desc' },
+    }),
+
+  archivedIdsBefore: async (cutoff: Date): Promise<string[]> =>
+    (await prisma.project.findMany({ where: { archivedAt: { lt: cutoff } }, select: { id: true } })).map((p) => p.id),
 
   // Prisma applies relation fields in `data` (members, tasks, labels…) as nested writes, so only the
   // project's own columns are copied, whatever object the caller passes.

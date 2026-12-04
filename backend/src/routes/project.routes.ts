@@ -4,6 +4,7 @@ import { projectController } from '../controllers/project.controller';
 import { authenticate } from '../middlewares/auth.middleware';
 import { allowOnlyFields, NO_CONTROL_CHARS, validateRequest } from '../middlewares/validation.middleware';
 import { requireProjectAccess, requirePermission } from '../middlewares/project-access.middleware';
+import { PERMISSIONS } from '../config/permissions';
 import { Role } from '@prisma/client';
 
 const router = Router();
@@ -34,6 +35,9 @@ router.use(authenticate);
 
 router.get('/', projectController.getAll);
 
+// The deleted projects the user owns, which they can restore until the purge.
+router.get('/archived', projectController.getArchived);
+
 router.post(
   '/',
   projectFields('create'),
@@ -52,7 +56,24 @@ router.put(
   projectController.update
 );
 
-router.delete('/:projectId', requirePermission('project.delete'), projectController.delete);
+// Deleting archives the project, and takes its name, typed again, as confirmation. Its owner restores it until the
+// daily purge removes it, 30 days later.
+router.delete(
+  '/:projectId',
+  requirePermission('project.delete'),
+  [
+    allowOnlyFields('confirmName'),
+    body('confirmName').isString().withMessage('Escribe el nombre del proyecto para confirmar.'),
+  ],
+  validateRequest,
+  projectController.delete
+);
+
+router.post(
+  '/:projectId/restore',
+  requireProjectAccess(PERMISSIONS['project.delete'], { allowArchived: true }),
+  projectController.restore
+);
 
 // An invitation grants MEMBER or ADMIN, never OWNER (and only the owner can invite an ADMIN).
 router.post(

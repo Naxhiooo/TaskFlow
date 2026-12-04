@@ -394,13 +394,22 @@ export class TaskModalComponent implements OnInit {
     if (!this.task) return;
     const confirmed = await this.confirm.confirm({
       title:        'Eliminar tarea',
-      message:      `¿Eliminar "${this.task.title}"? Esta acción no se puede deshacer.`,
+      message:      `¿Eliminar "${this.task.title}"? Podrás deshacerlo justo después; a los 30 días se borra para siempre.`,
       confirmLabel: 'Eliminar tarea',
     });
     if (!confirmed) return;
-    this.taskService.delete(this.projectId, this.task.id).subscribe({
+    const { projectId, task } = { projectId: this.projectId, task: this.task };
+    this.taskService.delete(projectId, task.id).subscribe({
       next: () => {
-        this.toast.success('Tarea eliminada.');
+        this.toast.successWithAction('Tarea eliminada.', {
+          label: 'Deshacer',
+          run: () => this.taskService.restore(projectId, task.id).subscribe({
+            next:  () => this.toast.success('Tarea restaurada.'),
+            error: (err: HttpErrorResponse) => {
+              if (!isReportedGlobally(err)) this.toast.error('No se pudo restaurar la tarea.');
+            },
+          }),
+        });
         this.close();
       },
     });

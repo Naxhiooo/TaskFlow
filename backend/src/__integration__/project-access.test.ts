@@ -9,6 +9,7 @@ import app from '../app';
 import { prisma } from '../config/database.config';
 import { signAccessToken } from '../utils/jwt.utils';
 import { emailService } from '../services/email.service';
+import { purgeArchived } from '../jobs/purge-archived.job';
 
 // ── Mocks ──────────────────────────────────────────────────────────────
 jest.mock('../repositories/activity.repository', () => ({
@@ -18,6 +19,7 @@ jest.mock('../repositories/activity.repository', () => ({
     countByProject:        jest.fn().mockResolvedValue(0),
     completedTaskIdsSince: jest.fn().mockResolvedValue([]),
     taskFlowSince:         jest.fn().mockResolvedValue([]),
+    deleteForProject:      jest.fn().mockResolvedValue({ deletedCount: 0 }),
   },
 }));
 jest.mock('../services/email.service', () => ({
@@ -344,6 +346,22 @@ runs('project access, end to end', () => {
     });
   });
 
+  describe('deleting a task', () => {
+    it('archives it: it disappears, and whoever could delete it can restore it', async () => {
+      const task = await prisma.task.create({ data: { title: `${TAG} borrable`, projectId: ids.projectA, creatorId: users.member.id } });
+      const route = `/projects/:projectA/tasks/${task.id}`;
+
+      expect(await call('member', 'DELETE', route)).toBe(200);
+      expect(await call('member', 'GET', route)).toBe(404);
+      expect((await prisma.task.findUnique({ where: { id: task.id } }))?.archivedAt).not.toBeNull();
+
+      expect(await call('extra', 'POST', `${route}/restore`)).toBe(403);
+      expect(await call('member', 'POST', `${route}/restore`)).toBe(200);
+      expect(await call('member', 'GET', route)).toBe(200);
+      expect(await call('member', 'POST', `${route}/restore`)).toBe(404);
+    });
+  });
+
   describe('searching the tasks of a project', () => {
     const titles = async (search: string) => {
       const res = await fetch(`${base}/api/v1/projects/${ids.projectB}/tasks?search=${encodeURIComponent(search)}`, {
@@ -409,10 +427,42 @@ runs('project access, end to end', () => {
       expect(await call('owner', 'POST', '/projects/:projectA/members', { email: `${TAG}-stranger@example.test`, role: 'ADMIN' })).toBe(201);
     });
 
-    it('can delete the project, and only the owner can', async () => {
-      expect(await call('admin', 'DELETE', '/projects/:projectC')).toBe(403);
-      expect(OK).toContain(await call('owner', 'DELETE', '/projects/:projectC'));
+    it('deletes the project, only typing its name, and only the owner can: it is archived', async () => {
+      expect(await call('admin', 'DELETE', '/projects/:projectC', { confirmName: 'c' })).toBe(403);
+      expect(await call('owner', 'DELETE', '/projects/:projectC', { confirmName: 'otro' })).toBe(400);
+      expect(await call('owner', 'DELETE', '/projects/:projectC', {})).toBe(422);
+      expect(OK).toContain(await call('owner', 'DELETE', '/projects/:projectC', { confirmName: 'c' }));
+
+      expect((await prisma.project.findUnique({ where: { id: ids.projectC } }))?.archivedAt).not.toBeNull();
+      expect(await call('owner', 'GET', '/projects/:projectC')).toBe(404);
+      expect(await call('admin', 'GET', '/projects/:projectC/tasks')).toBe(404);
+    });
+
+    it('restores the deleted project, and only the owner can', async () => {
+      const list = async (who: Who, route: string) => {
+        const res = await fetch(`${base}/api/v1${route}`, { headers: { Authorization: `Bearer ${users[who].token}` } });
+        return ((await res.json()) as { data: Array<{ id: string }> }).data.map((p) => p.id);
+      };
+      expect(await list('owner', '/projects/archived')).toContain(ids.projectC);
+      expect(await list('owner', '/projects')).not.toContain(ids.projectC);
+
+      expect(await call('admin', 'POST', '/projects/:projectC/restore')).toBe(403);
+      expect(OK).toContain(await call('owner', 'POST', '/projects/:projectC/restore'));
+      expect(await call('admin', 'GET', '/projects/:projectC')).toBe(200);
+      expect(await list('owner', '/projects')).toContain(ids.projectC);
+    });
+
+    it('the daily purge removes for good what was deleted more than 30 days ago, and nothing newer', async () => {
+      expect(OK).toContain(await call('owner', 'DELETE', '/projects/:projectC', { confirmName: 'c' }));
+      const taskInB = await prisma.task.create({ data: { title: `${TAG} vieja`, projectId: ids.projectB, creatorId: users.stranger.id, archivedAt: new Date() } });
+
+      await purgeArchived(new Date(Date.now() + 29 * 24 * 60 * 60 * 1000));
+      expect(await prisma.project.findUnique({ where: { id: ids.projectC } })).not.toBeNull();
+
+      await purgeArchived(new Date(Date.now() + 31 * 24 * 60 * 60 * 1000));
       expect(await prisma.project.findUnique({ where: { id: ids.projectC } })).toBeNull();
+      expect(await prisma.task.findUnique({ where: { id: taskInB.id } })).toBeNull();
+      expect(await prisma.project.findUnique({ where: { id: ids.projectB } })).not.toBeNull();
     });
   });
 });

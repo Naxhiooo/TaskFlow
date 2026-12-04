@@ -86,9 +86,16 @@ export class TaskService {
     );
   }
 
+  /** Deleting archives the task: `restore` brings it back until the purge, 30 days later. */
   delete(projectId: string, taskId: string) {
     return this.http.delete(`${this.url(projectId)}/${taskId}`).pipe(
       tap(() => this.tasks.update((list) => list.filter((t) => t.id !== taskId)))
+    );
+  }
+
+  restore(projectId: string, taskId: string) {
+    return this.http.post<IApiResponse<ITask>>(`${this.url(projectId)}/${taskId}/restore`, {}).pipe(
+      tap((res) => { if (res.data && projectId === this.boardProject) this.upsert(res.data); })
     );
   }
 

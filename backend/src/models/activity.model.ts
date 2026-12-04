@@ -13,6 +13,7 @@ const activitySchema = new Schema<IActivityDocument>(
         'task.status_changed', 'task.assigned',
         'comment.created', 'member.invited', 'member.joined', 'member.removed',
         'member.left', 'member.role_changed', 'project.transferred',
+        'task.restored', 'project.archived', 'project.restored',
         'project.created', 'project.updated',
       ] as ActivityAction[],
     },

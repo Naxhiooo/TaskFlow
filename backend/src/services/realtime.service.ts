@@ -38,6 +38,11 @@ export const realtime = {
     }
   },
 
+  /** A deleted (archived) project: nobody gets its changes any more. */
+  closeProject: (projectId: string): void => {
+    getIo()?.in(room(projectId)).socketsLeave(room(projectId));
+  },
+
   /** The user is no longer a member: their open connections stop getting the project's changes. */
   removeFromProject: (projectId: string, userId: string): void => {
     getIo()?.in(`user:${userId}`).socketsLeave(room(projectId));

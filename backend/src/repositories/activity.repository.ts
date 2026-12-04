@@ -15,6 +15,10 @@ export const activityRepository = {
   countByProject: (projectId: string) =>
     ActivityModel.countDocuments({ projectId }),
 
+  /** The log of a purged project. */
+  deleteForProject: (projectId: string) =>
+    ActivityModel.deleteMany({ projectId }),
+
   /**
    * The project's tasks created, and completed (moved to DONE, or created there), since `since`: only what
    * the weekly trend needs from each entry.

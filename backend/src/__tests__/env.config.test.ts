@@ -65,6 +65,18 @@ describe('validateEnv', () => {
     ]);
   });
 
+  it('checks the settings of the daily jobs', () => {
+    expect(validateEnv({ ...base, JOBS_ENABLED: 'false', JOBS_TIME_ZONE: 'America/Santiago', JOBS_HOUR: '0' }).errors).toEqual([]);
+
+    const { errors } = validateEnv({ ...base, JOBS_ENABLED: 'quizás', JOBS_TIME_ZONE: 'Marte/Olimpo', JOBS_HOUR: '24' });
+
+    expect(errors).toEqual([
+      'JOBS_ENABLED must be true or false.',
+      'JOBS_TIME_ZONE must be a time zone such as America/Santiago or UTC.',
+      'JOBS_HOUR must be an hour of the day, from 0 to 23.',
+    ]);
+  });
+
   it('accepts the durations jsonwebtoken does', () => {
     for (const value of ['900', '15m', '7d', '2 days', '1.5h']) {
       expect(validateEnv({ ...base, JWT_REFRESH_EXPIRES_IN: value }).errors).toEqual([]);

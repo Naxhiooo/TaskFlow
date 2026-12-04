@@ -168,14 +168,31 @@ export const taskService = {
     return updated;
   },
 
+  /**
+   * Deleting a task archives it: it leaves every board and list, and can be restored (the SPA's "Deshacer") until
+   * the daily purge removes it, ARCHIVE_RETENTION_DAYS later.
+   */
   delete: async (id: string, userId: string, projectId: string) => {
     const task = await taskService.getById(id, projectId);
-    await taskRepository.delete(id, projectId);
+    if (!(await taskRepository.archive(id, projectId))) throw new AppError('Task not found', 404);
     realtime.taskDeleted(projectId, id);
     await activityRepository.create({
       action: 'task.deleted', projectId,
       userId, entityId: id, entityType: 'task',
       metadata: { title: task.title },
     });
+  },
+
+  /** Brings back a deleted (archived) task, as it was; it returns to every open board. */
+  restore: async (id: string, userId: string, projectId: string) => {
+    if (!(await taskRepository.restore(id, projectId))) throw new AppError('Task not found', 404);
+    const task = await taskService.getById(id, projectId);
+    realtime.taskCreated(projectId, task);
+    await activityRepository.create({
+      action: 'task.restored', projectId,
+      userId, entityId: id, entityType: 'task',
+      metadata: { title: task.title },
+    });
+    return task;
   },
 };

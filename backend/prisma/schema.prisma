@@ -118,12 +118,15 @@ model Project {
   slug        String   @unique
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
+  /// Deleted: hidden from everyone, its owner can restore it until the daily job purges it (30 days later).
+  archivedAt  DateTime? @map("archived_at")
 
   members     ProjectMember[]
   tasks       Task[]
   invitations ProjectInvitation[]
   labels      Label[]
 
+  @@index([archivedAt])
   @@map("projects")
 }
 
@@ -170,6 +173,8 @@ model Task {
   creatorId   String       @map("creator_id")
   createdAt   DateTime     @default(now()) @map("created_at")
   updatedAt   DateTime     @updatedAt @map("updated_at")
+  /// Deleted: hidden everywhere, it can be restored until the daily job purges it (30 days later).
+  archivedAt  DateTime?    @map("archived_at")
 
   project   Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
   creator   User           @relation("TaskCreator", fields: [creatorId], references: [id])
@@ -179,6 +184,7 @@ model Task {
 
   @@index([projectId])
   @@index([creatorId])
+  @@index([archivedAt])
   @@map("tasks")
 }
 

@@ -35,8 +35,22 @@ export const projectController = {
 
   delete: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      await projectService.delete(req.params['projectId']);
-      sendSuccess(res, null, 'Project deleted');
+      const archived = await projectService.delete(req.params['projectId'], req.auth!.sub, req.body.confirmName);
+      sendSuccess(res, archived, 'Project archived');
+    } catch (err) { next(err); }
+  },
+
+  restore: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const project = await projectService.restore(req.params['projectId'], req.auth!.sub);
+      sendSuccess(res, project, 'Project restored');
+    } catch (err) { next(err); }
+  },
+
+  getArchived: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const projects = await projectService.getArchived(req.auth!.sub);
+      sendSuccess(res, projects, 'Archived projects');
     } catch (err) { next(err); }
   },
 

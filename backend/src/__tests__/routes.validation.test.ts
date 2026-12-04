@@ -55,7 +55,7 @@ jest.mock('../controllers/project.controller', () => {
   return {
     projectController: {
       getAll: ok(), getById: ok(), create: ok(), update: ok(), delete: ok(), inviteMember: ok(), cancelInvitation: ok(), resendInvitation: ok(), removeMember: ok(),
-      changeMemberRole: ok(), transferOwnership: ok(), leave: ok(), previewInvitation: ok(),
+      changeMemberRole: ok(), transferOwnership: ok(), leave: ok(), previewInvitation: ok(), restore: ok(), getArchived: ok(),
       acceptInvitation: ok(), declineInvitation: ok(), acceptInvitationById: ok(), declineInvitationById: ok(),
     },
   };

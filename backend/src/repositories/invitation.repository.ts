@@ -35,7 +35,7 @@ export const invitationRepository = {
   /** Every invitation to this address that can still be accepted, with its project's name. */
   findActiveForEmail: (email: string) =>
     prisma.projectInvitation.findMany({
-      where:   { email, status: 'PENDING', expiresAt: { gt: new Date() } },
+      where:   { email, status: 'PENDING', expiresAt: { gt: new Date() }, project: { archivedAt: null } },
       include: { project: { select: { name: true } } },
       orderBy: { createdAt: 'asc' },
     }),

@@ -9,6 +9,9 @@
         }
       </span>
       <span class="toast-message">{{ toast.message }}</span>
+      @if (toast.action) {
+        <button type="button" class="toast-action" (click)="toastService.runAction(toast)">{{ toast.action.label }}</button>
+      }
       <button class="toast-close" (click)="toastService.dismiss(toast.id)">✕</button>
     </div>
   }

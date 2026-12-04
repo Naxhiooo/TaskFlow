@@ -13,6 +13,8 @@ import {
 } from './interfaces/socket.interface';
 import { setIo } from './config/io.config';
 import { registerSocketHandlers } from './config/socket.handlers';
+import { startScheduler } from './jobs/scheduler';
+import { purgeArchivedJob } from './jobs/purge-archived.job';
 
 const httpServer = createServer(app);
 
@@ -28,6 +30,9 @@ export const io = new Server<
 setIo(io);
 // The handshake's authentication and the rooms (config/socket.handlers.ts).
 registerSocketHandlers(io);
+
+// The daily jobs (jobs/scheduler.ts), once the databases are connected; stopped on shutdown.
+let stopJobs: (() => void) | null = null;
 
 // ── Bootstrap ────────────────────────────────────────
 const bootstrap = async (): Promise<void> => {
@@ -50,6 +55,8 @@ const bootstrap = async (): Promise<void> => {
     httpServer.listen(env.port, () => {
       logger.info(`🚀 TaskFlow API running on port ${env.port}`);
     });
+
+    if (env.jobs.enabled) stopJobs = startScheduler([purgeArchivedJob]);
   } catch (err) {
     logger.error('Failed to start server', err);
     process.exit(1);
@@ -68,6 +75,7 @@ const shutdown = async (exitCode = 0): Promise<void> => {
   // If closing hangs, leave anyway.
   setTimeout(() => process.exit(exitCode), SHUTDOWN_TIMEOUT_MS).unref();
 
+  stopJobs?.();
   try {
     // Disconnects the sockets and stops the HTTP server from taking new requests.
     await new Promise<void>((resolve) => io.close(() => resolve()));

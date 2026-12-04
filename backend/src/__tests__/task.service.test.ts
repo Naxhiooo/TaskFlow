@@ -346,14 +346,14 @@ describe('taskService.update — change detection', () => {
 describe('taskService.delete', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it('deletes task and logs activity', async () => {
+  it('deletes a task by archiving it, and logs it', async () => {
     (taskRepository.findById as jest.Mock).mockResolvedValue(mockTask);
-    (taskRepository.delete as jest.Mock).mockResolvedValue(undefined);
+    (taskRepository.archive as jest.Mock).mockResolvedValue(true);
     (activityRepository.create as jest.Mock).mockResolvedValue(undefined);
 
     await taskService.delete('task-1', 'user-1', 'proj-1');
 
-    expect(taskRepository.delete).toHaveBeenCalledWith('task-1', 'proj-1');
+    expect(taskRepository.archive).toHaveBeenCalledWith('task-1', 'proj-1');
     expect(activityRepository.create).toHaveBeenCalledWith(expect.objectContaining({ action: 'task.deleted' }));
     expect(realtime.taskDeleted).toHaveBeenCalledWith('proj-1', 'task-1');
   });
@@ -362,7 +362,38 @@ describe('taskService.delete', () => {
     (taskRepository.findById as jest.Mock).mockResolvedValue(null);
 
     await expect(taskService.delete('task-1', 'user-1', 'proj-2')).rejects.toThrow(new AppError('Task not found', 404));
-    expect(taskRepository.delete).not.toHaveBeenCalled();
+    expect(taskRepository.archive).not.toHaveBeenCalled();
     expect(realtime.taskDeleted).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 when someone else deleted it in the meantime', async () => {
+    (taskRepository.findById as jest.Mock).mockResolvedValue(mockTask);
+    (taskRepository.archive as jest.Mock).mockResolvedValue(false);
+
+    await expect(taskService.delete('task-1', 'user-1', 'proj-1')).rejects.toMatchObject({ statusCode: 404 });
+    expect(realtime.taskDeleted).not.toHaveBeenCalled();
+  });
+});
+
+describe('taskService.restore', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('brings the task back to every open board, and logs it', async () => {
+    (taskRepository.restore as jest.Mock).mockResolvedValue(true);
+    (taskRepository.findById as jest.Mock).mockResolvedValue(mockTask);
+
+    const task = await taskService.restore('task-1', 'user-1', 'proj-1');
+
+    expect(taskRepository.restore).toHaveBeenCalledWith('task-1', 'proj-1');
+    expect(realtime.taskCreated).toHaveBeenCalledWith('proj-1', mockTask);
+    expect(activityRepository.create).toHaveBeenCalledWith(expect.objectContaining({ action: 'task.restored', entityId: 'task-1' }));
+    expect(task).toBe(mockTask);
+  });
+
+  it('answers 404 when there is no deleted task to restore', async () => {
+    (taskRepository.restore as jest.Mock).mockResolvedValue(false);
+
+    await expect(taskService.restore('task-1', 'user-1', 'proj-1')).rejects.toMatchObject({ statusCode: 404 });
+    expect(realtime.taskCreated).not.toHaveBeenCalled();
   });
 });

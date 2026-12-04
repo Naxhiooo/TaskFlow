@@ -71,6 +71,14 @@ export const env = {
     loginIpMax: num('LOGIN_IP_RATE_LIMIT_MAX', 100),
   },
 
+  // Daily jobs inside the API (the purge of what was deleted 30 days ago; due-date reminders): from this hour on,
+  // in this time zone. With several API instances, a PostgreSQL lock runs each job on one of them at a time.
+  jobs: {
+    enabled:  (process.env.JOBS_ENABLED ?? '').trim().toLowerCase() !== 'false',
+    timeZone: process.env.JOBS_TIME_ZONE?.trim() || 'UTC',
+    hour:     num('JOBS_HOUR', 8),
+  },
+
   smtp: {
     host:     process.env.SMTP_HOST || 'smtp.gmail.com',
     port:     num('SMTP_PORT', 587),
@@ -193,6 +201,21 @@ export const validateEnv = (source: NodeJS.ProcessEnv = process.env): EnvCheck =
   }
   if (production && !get('TRUST_PROXY')) {
     warnings.push('TRUST_PROXY is empty: behind a reverse proxy every user would share its IP, and its rate limits.');
+  }
+
+  // ── Daily jobs
+  if (get('JOBS_ENABLED') && !['true', 'false'].includes(get('JOBS_ENABLED').toLowerCase())) {
+    errors.push('JOBS_ENABLED must be true or false.');
+  }
+  if (get('JOBS_TIME_ZONE')) {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: get('JOBS_TIME_ZONE') });
+    } catch {
+      errors.push('JOBS_TIME_ZONE must be a time zone such as America/Santiago or UTC.');
+    }
+  }
+  if (get('JOBS_HOUR') && !(/^\d{1,2}$/.test(get('JOBS_HOUR')) && Number(get('JOBS_HOUR')) <= 23)) {
+    errors.push('JOBS_HOUR must be an hour of the day, from 0 to 23.');
   }
 
   // ── Email

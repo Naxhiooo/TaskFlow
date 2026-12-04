@@ -2,6 +2,7 @@ import { Injectable, signal } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { EMPTY, catchError, finalize, tap } from 'rxjs';
 import {
+  IArchivedProject,
   IProject,
   ICreateProjectRequest,
   IUpdateProjectRequest,
@@ -16,6 +17,8 @@ export class ProjectService {
   private readonly url = `${environment.apiUrl}/projects`;
 
   projects  = signal<IProject[]>([]);
+  /** The deleted projects the user owns, which they can still restore. */
+  readonly archived = signal<IArchivedProject[]>([]);
   selected  = signal<IProject | null>(null);
   loading   = signal(false);
   /** Loading the list failed. */
@@ -65,9 +68,23 @@ export class ProjectService {
     );
   }
 
-  delete(id: string) {
-    return this.http.delete(`${this.url}/${id}`).pipe(
+  /** Deleting archives the project; the API asks for its name, typed again, as confirmation. */
+  delete(id: string, confirmName: string) {
+    return this.http.delete<IApiResponse<{ purgeAt: string }>>(`${this.url}/${id}`, { body: { confirmName } }).pipe(
       tap(() => this.projects.update((list) => list.filter((p) => p.id !== id)))
+    );
+  }
+
+  loadArchived() {
+    return this.http.get<IApiResponse<IArchivedProject[]>>(`${this.url}/archived`).pipe(
+      tap((res) => this.archived.set(res.data ?? [])),
+      catchError(() => EMPTY),
+    );
+  }
+
+  restore(id: string) {
+    return this.http.post(`${this.url}/${id}/restore`, {}).pipe(
+      tap(() => this.archived.update((list) => list.filter((p) => p.id !== id)))
     );
   }
 

@@ -92,6 +92,20 @@ describe('TaskService', () => {
     expect(service.tasks()).toEqual([]);
   });
 
+  it('puts a restored task back on the board, once', () => {
+    service.loadByProject('p1').subscribe();
+    backend.expectOne(URL).flush({ success: true, message: 'ok', data: [] });
+
+    service.restore('p1', 't1').subscribe();
+    const req = backend.expectOne(`${URL}/t1/restore`);
+    expect(req.request.method).toBe('POST');
+    // The socket event of the same restore may arrive first.
+    service.addFromSocket(task('t1'));
+    req.flush({ success: true, message: 'ok', data: task('t1') });
+
+    expect(service.tasks().map((t) => t.id)).toEqual(['t1']);
+  });
+
   it('reads the board again without showing it as loading, and drops an answer for a board no longer shown', () => {
     service.loadByProject('p1').subscribe();
     backend.expectOne(URL).flush({ success: true, message: 'ok', data: [task('t1')] });
