@@ -1,10 +1,14 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  // Lets the schema declare the PostgreSQL extensions it needs, so migrations create them.
+  previewFeatures = ["postgresqlExtensions"]
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  // unaccent: accent-insensitive task search ("diseno" finds "Diseño"). It ships with PostgreSQL's contrib modules.
+  extensions = [unaccent]
 }
 
 enum InvitationStatus {

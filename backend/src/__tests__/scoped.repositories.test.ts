@@ -18,6 +18,7 @@ jest.mock('../config/database.config', () => {
     taskLabel:    { deleteMany: jest.fn() },
     refreshToken: { deleteMany: jest.fn(), create: jest.fn() },
     $transaction: jest.fn(),
+    $queryRaw: jest.fn(),
   };
   prisma.$transaction.mockImplementation(async (fn: (tx: typeof prisma) => unknown) => fn(prisma));
   return { prisma };
@@ -120,6 +121,26 @@ describe('taskRepository — lists across tasks', () => {
       assignees: { some: { userId: USER } },
       project: { members: { some: { userId: USER } } },
     });
+  });
+
+  it('searches with the words of the search, and shows only the tasks that matched', async () => {
+    (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ id: TASK }]);
+
+    await taskRepository.findByProject(PROJECT, { search: '  diseño  login ' });
+
+    const [, projectId, everyWord] = (prisma.$queryRaw as jest.Mock).mock.calls[0];
+    expect(projectId).toBe(PROJECT);
+    // Each word, in the title or the description; blank space is not a word.
+    expect(everyWord.values).toEqual(['%diseño%', '%diseño%', '%login%', '%login%']);
+    expect(everyWord.sql).toContain('unaccent(lower(title))');
+    expect(whereOf(prisma.task.findMany)).toEqual({ projectId: PROJECT, id: { in: [TASK] } });
+  });
+
+  it('does not search for a blank search', async () => {
+    await taskRepository.findByProject(PROJECT, { search: '   ' });
+
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    expect(whereOf(prisma.task.findMany)).toEqual({ projectId: PROJECT });
   });
 
   it('reads several tasks again only within their project', async () => {

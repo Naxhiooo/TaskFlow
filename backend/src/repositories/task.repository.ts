@@ -1,4 +1,4 @@
-import { TaskStatus, TaskPriority } from '@prisma/client';
+import { Prisma, TaskStatus, TaskPriority } from '@prisma/client';
 import { prisma } from '../config/database.config';
 import { ICreateTaskDto, IUpdateTaskDto } from '../interfaces/task.interface';
 import { dueDateFromDay } from '../utils/date.utils';
@@ -7,6 +7,27 @@ const userSelect = { id: true, name: true, email: true, avatarUrl: true, created
 
 /** Room for anyone's real list of open tasks, not for an unbounded one. */
 const MY_TASKS_LIMIT = 500;
+
+/** Words of a search that are looked for; the rest are ignored. */
+const MAX_SEARCH_WORDS = 8;
+
+/** A word of a search as a LIKE pattern: anywhere in the text, with %, _ and \ taken literally. */
+const likePattern = (word: string): string => `%${word.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+
+/**
+ * The project's tasks with every word of the search in the title or the description, whatever the case or the
+ * accents: "diseno login" finds "Diseño del login". unaccent() is the extension created by a migration (F81).
+ */
+const idsMatching = async (projectId: string, search: string): Promise<string[]> => {
+  const words = search.split(/\s+/).filter(Boolean).slice(0, MAX_SEARCH_WORDS);
+  const everyWord = words.map((word) => Prisma.sql`(
+    unaccent(lower(title)) LIKE unaccent(lower(${likePattern(word)}))
+    OR unaccent(lower(coalesce(description, ''))) LIKE unaccent(lower(${likePattern(word)}))
+  )`);
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM tasks WHERE project_id = ${projectId} AND ${Prisma.join(everyWord, ' AND ')}`;
+  return rows.map((row) => row.id);
+};
 
 const taskInclude = {
   assignees: { include: { user: { select: userSelect } } },
@@ -48,21 +69,24 @@ export const taskRepository = {
     (await prisma.task.findMany({ where: { projectId, assignees: { some: { userId } } }, select: { id: true } }))
       .map((task) => task.id),
 
-  findByProject: (
+  findByProject: async (
     projectId: string,
     filters?: { status?: TaskStatus; priority?: TaskPriority; assigneeId?: string; search?: string }
-  ) =>
-    prisma.task.findMany({
+  ) => {
+    const search = filters?.search?.trim();
+    const matching = search ? await idsMatching(projectId, search) : undefined;
+    return prisma.task.findMany({
       where: {
         projectId,
         ...(filters?.status   && { status: filters.status }),
         ...(filters?.priority && { priority: filters.priority }),
         ...(filters?.assigneeId && { assignees: { some: { userId: filters.assigneeId } } }),
-        ...(filters?.search   && { title: { contains: filters.search, mode: 'insensitive' } }),
+        ...(matching && { id: { in: matching } }),
       },
       include: taskInclude,
       orderBy: [{ status: 'asc' }, { position: 'asc' }],
-    }),
+    });
+  },
 
   create: (projectId: string, creatorId: string, data: ICreateTaskDto) =>
     prisma.task.create({

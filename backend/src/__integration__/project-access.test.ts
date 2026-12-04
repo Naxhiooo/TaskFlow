@@ -344,6 +344,39 @@ runs('project access, end to end', () => {
     });
   });
 
+  describe('searching the tasks of a project', () => {
+    const titles = async (search: string) => {
+      const res = await fetch(`${base}/api/v1/projects/${ids.projectB}/tasks?search=${encodeURIComponent(search)}`, {
+        headers: { Authorization: `Bearer ${users.stranger.token}` },
+      });
+      return ((await res.json()) as { data: Array<{ title: string }> }).data.map((t) => t.title).sort();
+    };
+
+    beforeAll(async () => {
+      const task = (title: string, description: string | null = null) =>
+        prisma.task.create({ data: { title, description, projectId: ids.projectB, creatorId: users.stranger.id } });
+      await task('Diseño del login');
+      await task('Pagos con tarjeta', 'Revisar el DISEÑO del formulario');
+      await task('50% hecho');
+      await task('Avance 50');
+    });
+
+    it('ignores case and accents, in the title and in the description', async () => {
+      expect(await titles('diseno')).toEqual(['Diseño del login', 'Pagos con tarjeta']);
+      expect(await titles('DISEÑO')).toEqual(['Diseño del login', 'Pagos con tarjeta']);
+    });
+
+    it('needs every word, anywhere', async () => {
+      expect(await titles('login diseno')).toEqual(['Diseño del login']);
+      expect(await titles('diseno inexistente')).toEqual([]);
+    });
+
+    it('takes % and _ literally', async () => {
+      expect(await titles('50%')).toEqual(['50% hecho']);
+      expect(await titles('_')).toEqual([]);
+    });
+  });
+
   describe('"my tasks"', () => {
     it('lists the open tasks assigned to the user, soonest due first, only in projects they are a member of', async () => {
       const assigned = (title: string, fields: Record<string, unknown> = {}) => prisma.task.create({

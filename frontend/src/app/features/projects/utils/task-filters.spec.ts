@@ -19,6 +19,16 @@ describe('matchesFilters', () => {
     expect(matchesFilters(t, { search: 'pagos' }, TODAY)).toBe(false);
   });
 
+  it('searches the title and the description, whatever the case or the accents', () => {
+    const t = task({ title: 'Diseño del login', description: 'Revisar el FORMULARIO de pagos' });
+
+    expect(matchesFilters(t, { search: 'diseno' }, TODAY)).toBe(true);
+    expect(matchesFilters(t, { search: 'DISEÑO' }, TODAY)).toBe(true);
+    expect(matchesFilters(t, { search: 'formulario' }, TODAY)).toBe(true);
+    expect(matchesFilters(t, { search: 'pagos   diseno' }, TODAY)).toBe(true);
+    expect(matchesFilters(t, { search: 'diseno tarjeta' }, TODAY)).toBe(false);
+  });
+
   it('counts as overdue only open tasks whose day has passed', () => {
     expect(matchesFilters(due('2026-11-30'), { due: 'overdue' }, TODAY)).toBe(true);
     expect(matchesFilters(due(TODAY), { due: 'overdue' }, TODAY)).toBe(false);
