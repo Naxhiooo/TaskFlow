@@ -161,7 +161,7 @@
               </p>
 
               <!-- The start of the comment, or of the new description -->
-              @if (item.action === 'comment.created' && quote($safeNavigationMigration(item.metadata?.['excerpt'])); as text) {
+              @if (item.action === 'comment.created' && quote(item.metadata?.['excerpt']); as text) {
                 <q class="af-quote">{{ text }}</q>
               } @else if (getChanges(item)['description'] && quote(getChanges(item)['description'].to); as text) {
                 <q class="af-quote">{{ text }}</q>

@@ -31,7 +31,7 @@
   <ul class="members">
     @for (member of project.members; track member.id) {
       <li class="member-item">
-        <div class="member-avatar">{{ $safeNavigationMigration(member.user?.name) | initials }}</div>
+        <div class="member-avatar">{{ member.user?.name | initials }}</div>
         <div class="member-info">
           <span class="member-name">{{ member.user?.name }}{{ isMe(member) ? ' (tú)' : '' }}</span>
           <span class="member-email">{{ member.user?.email }}</span>

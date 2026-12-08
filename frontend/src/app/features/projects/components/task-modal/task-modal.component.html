@@ -78,7 +78,7 @@
                     @if (m.user?.avatarUrl) {
                       <img class="assignee-avatar assignee-avatar--photo" [src]="m.user!.avatarUrl" [alt]="m.user!.name" />
                     } @else {
-                      <span class="assignee-avatar">{{ $safeNavigationMigration(m.user?.name) | slice:0:1 }}</span>
+                      <span class="assignee-avatar">{{ m.user?.name | slice:0:1 }}</span>
                     }
                   }
                   @if (selectedMembers().length > 3) {
@@ -106,7 +106,7 @@
                   @if (m.user?.avatarUrl) {
                     <img class="assignee-avatar assignee-avatar--photo" [src]="m.user!.avatarUrl" [alt]="m.user!.name" />
                   } @else {
-                    <span class="assignee-avatar">{{ $safeNavigationMigration(m.user?.name) | slice:0:1 }}</span>
+                    <span class="assignee-avatar">{{ m.user?.name | slice:0:1 }}</span>
                   }
                   <span class="assignee-dropdown-name">{{ m.user?.name }}</span>
                 </label>

@@ -28,7 +28,7 @@
         @if (auth.currentUser()?.avatarUrl) {
           <img class="user-avatar user-avatar--img" [src]="auth.currentUser()!.avatarUrl!" alt="avatar" />
         } @else {
-          <div class="user-avatar">{{ $safeNavigationMigration(auth.currentUser()?.name) | initials }}</div>
+          <div class="user-avatar">{{ auth.currentUser()?.name | initials }}</div>
         }
         <div class="user-meta">
           <span class="user-name">{{ auth.currentUser()?.name }}</span>
