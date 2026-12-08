@@ -42,7 +42,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
@@ -71,7 +71,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
@@ -85,3 +85,56 @@ jobs:
         run: "! grep -rlE 'https?://localhost|localhost:(3000|4200)' dist/frontend/browser"
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=critical
+
+  images:
+    name: Docker images
+    runs-on: ubuntu-latest
+    # The databases the API image needs to start.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: taskflow
+          POSTGRES_PASSWORD: taskflow
+          POSTGRES_DB: taskflow
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U taskflow"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      mongodb:
+        image: mongo:7-jammy
+        ports: ['27017:27017']
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ ping: 1 })'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      # The images of docker-compose.prod.yml, built on the runner and never pushed anywhere.
+      - name: Build the API image
+        run: docker build --tag taskflow-api:ci backend
+      - name: Build the web image
+        run: docker build --tag taskflow-web:ci frontend
+      # The API image is the one that runs Node: it starts as in production (migrations, then the API) and has to
+      # answer its health check, so that a base image whose Node breaks a dependency fails here.
+      - name: The API image starts
+        run: |
+          docker run --detach --name api --network host \
+            --env NODE_ENV=production --env PORT=3000 \
+            --env APP_URL=http://localhost:8080 --env FRONTEND_URL=http://localhost:8080 \
+            --env DATABASE_URL=postgresql://taskflow:taskflow@localhost:5432/taskflow \
+            --env MONGO_URI=mongodb://localhost:27017/taskflow_logs \
+            --env JWT_ACCESS_SECRET=ci-access-secret-only-for-the-tests-000000000000 \
+            --env JWT_REFRESH_SECRET=ci-refresh-secret-only-for-the-tests-00000000000 \
+            --env SMTP_HOST=localhost --env JOBS_ENABLED=false \
+            taskflow-api:ci
+          for attempt in $(seq 45); do
+            if curl --fail --silent http://127.0.0.1:3000/api/v1/health; then exit 0; fi
+            [ "$(docker inspect --format '{{.State.Running}}' api)" = true ] || break
+            sleep 2
+          done
+          docker logs api
+          exit 1
