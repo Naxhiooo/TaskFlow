@@ -76,6 +76,7 @@ export class ProjectDetailComponent implements OnInit, OnChanges, OnDestroy {
     this.subs.add(this.socket.onTaskCreated().subscribe((t) => { if (t.projectId === this.id) this.taskService.addFromSocket(t); }));
     this.subs.add(this.socket.onTaskUpdated().subscribe((t)  => this.taskService.updateFromSocket(t)));
     this.subs.add(this.socket.onTaskDeleted().subscribe((id) => this.taskService.removeFromSocket(id)));
+    this.subs.add(this.socket.onTaskPositions().subscribe((places) => this.taskService.applyPlaces(places)));
     // What changed while the connection was down never arrives: read the board again once it is back.
     this.subs.add(this.socket.onConnect().pipe(skip(connectedAlready ? 0 : 1))
       .subscribe(() => this.taskService.refresh(this.id).subscribe()));

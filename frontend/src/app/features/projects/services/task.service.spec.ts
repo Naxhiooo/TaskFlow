@@ -82,6 +82,16 @@ describe('TaskService', () => {
     expect(service.tasks()[0]).toMatchObject({ status: 'DONE', position: 3 });
   });
 
+  it('puts cards in new places, whatever their version, and leaves the rest as they are', () => {
+    service.tasks.set([{ ...task('t1'), updatedAt: '2026-12-01T10:00:00.000Z' }, task('t2'), task('t3', 'DONE')]);
+
+    service.applyPlaces([{ id: 't1', position: 2 }, { id: 't2', status: 'DONE', position: 0 }, { id: 'gone', position: 1 }]);
+
+    expect(service.tasks().map(({ id, status, position }) => `${id}:${status}:${position}`))
+      .toEqual(['t1:TODO:2', 't2:DONE:0', 't3:DONE:0']);
+    expect(service.tasks()[0].updatedAt).toBe('2026-12-01T10:00:00.000Z');
+  });
+
   it('does not bring back a task deleted while an answer about it was on its way', () => {
     service.tasks.set([task('t1')]);
 

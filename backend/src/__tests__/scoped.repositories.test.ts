@@ -11,14 +11,18 @@ import { userRepository } from '../repositories/user.repository';
 // Task updates run in a transaction: $transaction calls the callback with the same mocked client.
 jest.mock('../config/database.config', () => {
   const prisma = {
-    task:         { findFirst: jest.fn(), findMany: jest.fn(), update: jest.fn(), updateMany: jest.fn(), delete: jest.fn() },
+    task: {
+      findFirst: jest.fn(), findFirstOrThrow: jest.fn(), findMany: jest.fn().mockResolvedValue([]), create: jest.fn(),
+      update: jest.fn(), updateMany: jest.fn(), delete: jest.fn(),
+    },
     taskAssignee: { deleteMany: jest.fn(), createMany: jest.fn() },
-    comment:      { findFirst: jest.fn(), findMany: jest.fn(), update: jest.fn(), delete: jest.fn() },
+    comment:      { findFirst: jest.fn(), findMany: jest.fn(), update: jest.fn(), delete: jest.fn(), groupBy: jest.fn().mockResolvedValue([]) },
     label:        { findFirst: jest.fn(), count: jest.fn(), update: jest.fn(), delete: jest.fn() },
-    taskLabel:    { deleteMany: jest.fn() },
+    taskLabel:    { deleteMany: jest.fn(), createMany: jest.fn() },
     refreshToken: { deleteMany: jest.fn(), create: jest.fn() },
     $transaction: jest.fn(),
     $queryRaw: jest.fn(),
+    $executeRaw: jest.fn(),
   };
   prisma.$transaction.mockImplementation(async (fn: (tx: typeof prisma) => unknown) => fn(prisma));
   return { prisma };
@@ -101,6 +105,61 @@ describe('taskRepository', () => {
 
     expect(prisma.taskAssignee.deleteMany).toHaveBeenCalledWith({ where: { taskId: TASK } });
     expect(prisma.taskAssignee.createMany).toHaveBeenCalledWith({ data: [{ taskId: TASK, userId: 'u-1' }, { taskId: TASK, userId: 'u-2' }] });
+  });
+
+  it('replaces the labels in the same transaction', async () => {
+    (prisma.task.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+
+    await taskRepository.update(TASK, PROJECT, { labelIds: [LABEL] });
+
+    expect(prisma.taskLabel.deleteMany).toHaveBeenCalledWith({ where: { taskId: TASK } });
+    expect(prisma.taskLabel.createMany).toHaveBeenCalledWith({ data: [{ taskId: TASK, labelId: LABEL }] });
+  });
+
+  it('numbers the column again around a moved task, in one statement, and says which tasks shifted', async () => {
+    jest.clearAllMocks();
+    (prisma.task.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+    (prisma.task.findFirstOrThrow as jest.Mock).mockResolvedValue({ status: 'DONE' });
+    // The rest of the column, in order. Two of them shared a position: the order breaks the tie.
+    (prisma.task.findMany as jest.Mock).mockResolvedValueOnce([{ id: 'a', position: 0 }, { id: 'b', position: 1 }, { id: 'c', position: 1 }]);
+    (prisma.task.findFirst as jest.Mock).mockResolvedValue({ id: TASK, position: 1 });
+
+    const result = await taskRepository.update(TASK, PROJECT, { status: 'DONE' }, undefined, 1);
+
+    expect((prisma.task.findMany as jest.Mock).mock.calls[0][0]).toEqual({
+      where: { projectId: PROJECT, status: 'DONE', archivedAt: null, id: { not: TASK } },
+      select: { id: true, position: true },
+      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+    });
+    const [lock, renumber] = (prisma.$executeRaw as jest.Mock).mock.calls;
+    expect(lock.slice(1)).toEqual([`taskflow:column:${PROJECT}:DONE`]);
+    expect(renumber.slice(1)).toEqual([[TASK, 'b', 'c'], [1, 2, 3]]);
+    expect(result!.reordered).toEqual([{ id: TASK, position: 1 }, { id: 'b', position: 2 }, { id: 'c', position: 3 }]);
+    expect(result!.task).toEqual({ id: TASK, position: 1, _count: { comments: 0 } });
+  });
+
+  it('puts a new task at the end of its column', async () => {
+    jest.clearAllMocks();
+    (prisma.task.findFirst as jest.Mock).mockResolvedValue({ position: 4 });
+    (prisma.task.create as jest.Mock).mockResolvedValue({ id: TASK });
+
+    await taskRepository.create(PROJECT, 'u-1', { title: 'Nueva', status: 'IN_REVIEW' });
+
+    expect((prisma.$executeRaw as jest.Mock).mock.calls[0].slice(1)).toEqual([`taskflow:column:${PROJECT}:IN_REVIEW`]);
+    expect((prisma.task.create as jest.Mock).mock.calls[0][0].data).toMatchObject({ status: 'IN_REVIEW', position: 5 });
+  });
+
+  it('counts the comments of the tasks it reads, and only of those', async () => {
+    jest.clearAllMocks();
+    (prisma.task.findMany as jest.Mock).mockResolvedValueOnce([{ id: 't-1' }, { id: 't-2' }]);
+    (prisma.comment.groupBy as jest.Mock).mockResolvedValueOnce([{ taskId: 't-2', _count: { _all: 3 } }]);
+
+    const tasks = await taskRepository.findByProject(PROJECT);
+
+    expect((prisma.comment.groupBy as jest.Mock).mock.calls[0][0]).toEqual({
+      by: ['taskId'], where: { taskId: { in: ['t-1', 't-2'] } }, _count: { _all: true },
+    });
+    expect(tasks.map((task) => task._count)).toEqual([{ comments: 0 }, { comments: 3 }]);
   });
 
   it('deletes (archives) a task only within its project, and only once', async () => {

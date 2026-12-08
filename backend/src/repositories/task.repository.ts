@@ -29,19 +29,68 @@ const idsMatching = async (projectId: string, search: string): Promise<string[]>
   return rows.map((row) => row.id);
 };
 
+// No _count of comments here: in an include, PostgreSQL grouped the whole comments table on every read of a board.
+// withCommentCounts counts them for the tasks read, and only those.
 const taskInclude = {
   assignees: { include: { user: { select: userSelect } } },
   creator:   { select: userSelect },
   labels:    { include: { label: true } },
-  _count:    { select: { comments: true } },
+};
+
+type Db = Prisma.TransactionClient;
+
+/** The tasks with their number of comments, as `_count.comments`: one grouped query for all of them. */
+const withCommentCounts = async <T extends { id: string }>(tasks: T[], db: Db = prisma): Promise<Array<T & { _count: { comments: number } }>> => {
+  const counts = tasks.length
+    ? await db.comment.groupBy({ by: ['taskId'], where: { taskId: { in: tasks.map((task) => task.id) } }, _count: { _all: true } })
+    : [];
+  const byTask = new Map(counts.map((count) => [count.taskId, count._count._all]));
+  return tasks.map((task) => ({ ...task, _count: { comments: byTask.get(task.id) ?? 0 } }));
+};
+
+const withCommentCount = async <T extends { id: string }>(task: T | null, db: Db = prisma) =>
+  (task ? (await withCommentCounts([task], db))[0] : null);
+
+/** A column's order: by position, and the oldest first, then by ID, when two share one. */
+const COLUMN_ORDER: Prisma.TaskOrderByWithRelationInput[] = [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }];
+
+/** Where a task is in its column after a move. */
+export interface IColumnPosition { id: string; position: number }
+
+/** Two moves into one column, or a move and a new task, wait for each other: one lock per column, until the commit. */
+const lockColumn = (tx: Db, projectId: string, status: TaskStatus) =>
+  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`taskflow:column:${projectId}:${status}`}))`;
+
+/**
+ * Puts the task at `index` of its column ('end': after the last one) and numbers the column 0, 1, 2… in its
+ * order, hidden tasks included. Answers the tasks whose position changed, the moved one among them.
+ */
+const placeInColumn = async (tx: Db, projectId: string, taskId: string, status: TaskStatus, index: number | 'end'): Promise<IColumnPosition[]> => {
+  await lockColumn(tx, projectId, status);
+  const others = await tx.task.findMany({
+    where:   { projectId, status, archivedAt: null, id: { not: taskId } },
+    select:  { id: true, position: true },
+    orderBy: COLUMN_ORDER,
+  });
+  const at = index === 'end' ? others.length : Math.min(Math.max(index, 0), others.length);
+  const order = [...others.slice(0, at).map((task) => task.id), taskId, ...others.slice(at).map((task) => task.id)];
+  const before = new Map(others.map((task) => [task.id, task.position]));
+  const changed = order.map((id, position) => ({ id, position })).filter(({ id, position }) => before.get(id) !== position);
+  // One statement for the column. It leaves updated_at alone: a task that only shifted did not change, and whoever
+  // is editing it can still save it.
+  await tx.$executeRaw`
+    UPDATE tasks AS t SET position = v.position
+    FROM unnest(${changed.map((c) => c.id)}::text[], ${changed.map((c) => c.position)}::int[]) AS v(id, position)
+    WHERE t.id = v.id`;
+  return changed;
 };
 
 // Single tasks are always read and written through their project: an ID that belongs to another project
 // matches nothing.
 export const taskRepository = {
   // Deleted (archived) tasks are left out everywhere, but where restoring them.
-  findById: (id: string, projectId: string) =>
-    prisma.task.findFirst({ where: { id, projectId, archivedAt: null }, include: taskInclude }),
+  findById: async (id: string, projectId: string) =>
+    withCommentCount(await prisma.task.findFirst({ where: { id, projectId, archivedAt: null }, include: taskInclude })),
 
   /**
    * The tasks assigned to the user that are not done, in the projects they are a member of: the soonest due
@@ -84,8 +133,8 @@ export const taskRepository = {
       orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }],
     }),
 
-  findManyByIds: (ids: string[], projectId: string) =>
-    prisma.task.findMany({ where: { id: { in: ids }, projectId, archivedAt: null }, include: taskInclude }),
+  findManyByIds: async (ids: string[], projectId: string) =>
+    withCommentCounts(await prisma.task.findMany({ where: { id: { in: ids }, projectId, archivedAt: null }, include: taskInclude })),
 
   /** The IDs of the project's tasks the user is assigned to. */
   idsAssignedTo: async (userId: string, projectId: string): Promise<string[]> =>
@@ -98,7 +147,7 @@ export const taskRepository = {
   ) => {
     const search = filters?.search?.trim();
     const matching = search ? await idsMatching(projectId, search) : undefined;
-    return prisma.task.findMany({
+    return withCommentCounts(await prisma.task.findMany({
       where: {
         projectId,
         archivedAt: null,
@@ -108,36 +157,48 @@ export const taskRepository = {
         ...(matching && { id: { in: matching } }),
       },
       include: taskInclude,
-      orderBy: [{ status: 'asc' }, { position: 'asc' }],
-    });
+      orderBy: [{ status: 'asc' }, ...COLUMN_ORDER],
+    }));
   },
 
+  /** A new task goes to the end of its column. */
   create: (projectId: string, creatorId: string, data: ICreateTaskDto) =>
-    prisma.task.create({
-      data: {
-        title:       data.title,
-        description: data.description,
-        status:      data.status,
-        priority:    data.priority,
-        dueDate:     data.dueDate ? dueDateFromDay(data.dueDate) : undefined,
-        projectId,
-        creatorId,
-        ...(data.assigneeIds?.length && {
-          assignees: { create: data.assigneeIds.map((userId) => ({ userId })) },
-        }),
-        ...(data.labelIds?.length && {
-          labels: { create: data.labelIds.map((labelId) => ({ labelId })) },
-        }),
-      },
-      include: taskInclude,
+    prisma.$transaction(async (tx) => {
+      const status = data.status ?? TaskStatus.TODO;
+      await lockColumn(tx, projectId, status);
+      const last = await tx.task.findFirst({
+        where: { projectId, status, archivedAt: null }, orderBy: { position: 'desc' }, select: { position: true },
+      });
+      const task = await tx.task.create({
+        data: {
+          title:       data.title,
+          description: data.description,
+          status,
+          priority:    data.priority,
+          dueDate:     data.dueDate ? dueDateFromDay(data.dueDate) : undefined,
+          position:    (last?.position ?? -1) + 1,
+          projectId,
+          creatorId,
+          ...(data.assigneeIds?.length && {
+            assignees: { create: data.assigneeIds.map((userId) => ({ userId })) },
+          }),
+          ...(data.labelIds?.length && {
+            labels: { create: data.labelIds.map((labelId) => ({ labelId })) },
+          }),
+        },
+        include: taskInclude,
+      });
+      return { ...task, _count: { comments: 0 } };
     }),
 
   /**
    * Returns null when nothing was written: with `expectedUpdatedAt`, the task is only updated if it is still
    * that version (optimistic concurrency without a version column; a 1 ms window because updated_at goes
-   * out as a JS Date). updatedAt is always moved forward, also by a write that only changes assignees.
+   * out as a JS Date). updatedAt is always moved forward, also by a write that only changes assignees or labels.
+   * With `placeAt`, the task goes to that index of its column ('end': after the last one), and the column is
+   * numbered again: `reordered` says which tasks got a new position.
    */
-  update: (id: string, projectId: string, data: IUpdateTaskDto, expectedUpdatedAt?: Date) =>
+  update: (id: string, projectId: string, data: IUpdateTaskDto, expectedUpdatedAt?: Date, placeAt?: number | 'end') =>
     prisma.$transaction(async (tx) => {
       const version = expectedUpdatedAt && {
         updatedAt: { gte: expectedUpdatedAt, lt: new Date(expectedUpdatedAt.getTime() + 1) },
@@ -150,7 +211,6 @@ export const taskRepository = {
           ...(data.status      !== undefined && { status: data.status }),
           ...(data.priority    !== undefined && { priority: data.priority }),
           ...(data.dueDate     !== undefined && { dueDate: data.dueDate ? dueDateFromDay(data.dueDate) : null }),
-          ...(data.position    !== undefined && { position: data.position }),
           updatedAt: new Date(Math.max(Date.now(), (expectedUpdatedAt?.getTime() ?? 0) + 1)),
         },
       });
@@ -162,7 +222,21 @@ export const taskRepository = {
           await tx.taskAssignee.createMany({ data: data.assigneeIds.map((userId) => ({ taskId: id, userId })) });
         }
       }
-      return tx.task.findFirst({ where: { id, projectId, archivedAt: null }, include: taskInclude });
+      if (data.labelIds !== undefined) {
+        await tx.taskLabel.deleteMany({ where: { taskId: id } });
+        if (data.labelIds.length) {
+          await tx.taskLabel.createMany({ data: data.labelIds.map((labelId) => ({ taskId: id, labelId })) });
+        }
+      }
+
+      let reordered: IColumnPosition[] = [];
+      if (placeAt !== undefined) {
+        const { status } = await tx.task.findFirstOrThrow({ where: { id, projectId }, select: { status: true } });
+        reordered = await placeInColumn(tx, projectId, id, status, placeAt);
+      }
+
+      const task = await tx.task.findFirst({ where: { id, projectId, archivedAt: null }, include: taskInclude });
+      return task && { task: (await withCommentCount(task, tx))!, reordered };
     }),
 
   /** Deleting a task archives it. False when it was not there, or was already deleted. */

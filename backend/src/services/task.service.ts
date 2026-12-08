@@ -37,7 +37,8 @@ const assertLabelsInProject = async (labelIds: unknown, projectId: string): Prom
 
   const allInProject = ids.every(isUuid)
     && (await labelRepository.countInProject(ids, projectId)) === ids.length;
-  if (!allInProject) throw new AppError('One or more labels do not belong to this project', 400);
+  // The modal shows this message: a label deleted while the task was open ends up here.
+  if (!allInProject) throw new AppError('Alguna etiqueta ya no existe en este proyecto.', 400);
 };
 
 /**
@@ -69,6 +70,7 @@ export const taskService = {
     dto = {
       ...dto,
       ...(dto.description !== undefined && { description: blankToNull(dto.description) }),
+      ...(dto.labelIds && { labelIds: [...new Set(dto.labelIds)] }),
       assigneeIds: await memberAssignees(dto.assigneeIds, projectId),
     };
     const task = await taskRepository.create(projectId, creatorId, dto);
@@ -105,17 +107,26 @@ export const taskService = {
     const version = parseVersion(dto.expectedUpdatedAt);
     if (version && version.getTime() !== existing.updatedAt.getTime()) throw conflict();
 
+    // The labels are saved with the rest, so the answer is the task as it ends up, labels included.
+    await assertLabelsInProject(dto.labelIds, projectId);
     dto = {
       ...dto,
       ...(dto.description !== undefined && { description: blankToNull(dto.description) }),
+      ...(dto.labelIds && { labelIds: [...new Set(dto.labelIds)] }),
       assigneeIds: await memberAssignees(dto.assigneeIds, projectId),
     };
-    const updated = await taskRepository.update(id, projectId, dto, version);
-    if (!updated) {
+    // A move: to the place it was dropped at (an index in the column it goes to), or, when only its status
+    // changes, to the end of that column.
+    const placeAt = dto.position !== undefined ? dto.position
+      : dto.status !== undefined && dto.status !== existing.status ? 'end' as const : undefined;
+    const result = await taskRepository.update(id, projectId, dto, version, placeAt);
+    if (!result) {
       if (!(await taskRepository.findById(id, projectId))) throw new AppError('Task not found', 404);
       throw conflict();
     }
+    const { task: updated, reordered } = result;
     realtime.taskUpdated(projectId, updated);
+    realtime.tasksReordered(projectId, reordered.filter((place) => place.id !== id));
 
     // Detect which fields actually changed
     const changes: Record<string, { from: unknown; to: unknown }> = {};

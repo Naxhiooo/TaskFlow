@@ -155,7 +155,7 @@ describe('taskService.create — labels', () => {
     (labelRepository.countInProject as jest.Mock).mockResolvedValue(0);
 
     await expect(taskService.create('proj-1', 'user-1', { title: 'x', labelIds: [LABEL] }))
-      .rejects.toThrow(new AppError('One or more labels do not belong to this project', 400));
+      .rejects.toThrow(new AppError('Alguna etiqueta ya no existe en este proyecto.', 400));
     expect(labelRepository.countInProject).toHaveBeenCalledWith([LABEL], 'proj-1');
     expect(taskRepository.create).not.toHaveBeenCalled();
   });
@@ -164,7 +164,7 @@ describe('taskService.create — labels', () => {
     (labelRepository.countInProject as jest.Mock).mockResolvedValue(1);
 
     await expect(taskService.create('proj-1', 'user-1', { title: 'x', labelIds: [LABEL, '44444444-4444-4444-8444-000000000002'] }))
-      .rejects.toThrow(new AppError('One or more labels do not belong to this project', 400));
+      .rejects.toThrow(new AppError('Alguna etiqueta ya no existe en este proyecto.', 400));
     expect(taskRepository.create).not.toHaveBeenCalled();
   });
 
@@ -188,7 +188,7 @@ describe('taskService.update — change detection', () => {
 
   const setup = (existing: Partial<typeof mockTask> = {}) => {
     (taskRepository.findById as jest.Mock).mockResolvedValue({ ...mockTask, ...existing });
-    (taskRepository.update as jest.Mock).mockResolvedValue({ ...mockTask, ...existing });
+    (taskRepository.update as jest.Mock).mockResolvedValue({ task: { ...mockTask, ...existing }, reordered: [] });
     (activityRepository.create as jest.Mock).mockResolvedValue(undefined);
     (userRepository.findById as jest.Mock).mockResolvedValue(mockActor);
     withMembers(CREATOR, MEMBER_2, MEMBER_3);
@@ -260,8 +260,46 @@ describe('taskService.update — change detection', () => {
 
     await taskService.update('task-1', 'user-1', 'proj-1', { assigneeIds: [OUTSIDER, MEMBER_2] });
 
-    expect(taskRepository.update).toHaveBeenCalledWith('task-1', 'proj-1', expect.objectContaining({ assigneeIds: [MEMBER_2] }), undefined);
+    expect(taskRepository.update).toHaveBeenCalledWith('task-1', 'proj-1', expect.objectContaining({ assigneeIds: [MEMBER_2] }), undefined, undefined);
     expect(notifiedUsers()).toEqual([MEMBER_2]);
+  });
+
+  it('puts a dropped task where it was dropped, and tells the boards which other tasks shifted', async () => {
+    setup({ status: 'TODO' });
+    const reordered = [{ id: 'task-1', position: 1 }, { id: 'task-2', position: 2 }];
+    (taskRepository.update as jest.Mock).mockResolvedValue({ task: { ...mockTask, status: 'DONE', position: 1 }, reordered });
+
+    await taskService.update('task-1', 'user-1', 'proj-1', { status: 'DONE', position: 1 });
+
+    expect(taskRepository.update).toHaveBeenCalledWith('task-1', 'proj-1', expect.objectContaining({ status: 'DONE' }), undefined, 1);
+    expect(realtime.taskUpdated).toHaveBeenCalledWith('proj-1', expect.objectContaining({ id: 'task-1', position: 1 }));
+    expect(realtime.tasksReordered).toHaveBeenCalledWith('proj-1', [{ id: 'task-2', position: 2 }]);
+  });
+
+  it('sends a task whose status changes to the end of its new column, and leaves the order alone otherwise', async () => {
+    setup({ status: 'TODO' });
+
+    await taskService.update('task-1', 'user-1', 'proj-1', { status: 'DONE' });
+    expect((taskRepository.update as jest.Mock).mock.calls[0][4]).toBe('end');
+
+    await taskService.update('task-1', 'user-1', 'proj-1', { status: 'TODO', title: 'Otro' });
+    expect((taskRepository.update as jest.Mock).mock.calls[1][4]).toBeUndefined();
+  });
+
+  it('saves the labels with the rest of the task, once each, and only labels of its project', async () => {
+    const LABEL = '00000000-0000-4000-8000-0000000000aa';
+    setup();
+    (labelRepository.countInProject as jest.Mock).mockResolvedValue(1);
+
+    await taskService.update('task-1', 'user-1', 'proj-1', { labelIds: [LABEL, LABEL] });
+    expect(labelRepository.countInProject).toHaveBeenCalledWith([LABEL], 'proj-1');
+    expect(taskRepository.update).toHaveBeenCalledWith('task-1', 'proj-1', expect.objectContaining({ labelIds: [LABEL] }), undefined, undefined);
+
+    jest.clearAllMocks();
+    setup();
+    (labelRepository.countInProject as jest.Mock).mockResolvedValue(0);
+    await expect(taskService.update('task-1', 'user-1', 'proj-1', { labelIds: [LABEL] })).rejects.toMatchObject({ statusCode: 400 });
+    expect(taskRepository.update).not.toHaveBeenCalled();
   });
 
   it('reads and writes the task through its project', async () => {
@@ -270,7 +308,7 @@ describe('taskService.update — change detection', () => {
     await taskService.update('task-1', 'user-1', 'proj-1', { title: 'Nuevo título' });
 
     expect(taskRepository.findById).toHaveBeenCalledWith('task-1', 'proj-1');
-    expect(taskRepository.update).toHaveBeenCalledWith('task-1', 'proj-1', { title: 'Nuevo título' }, undefined);
+    expect(taskRepository.update).toHaveBeenCalledWith('task-1', 'proj-1', { title: 'Nuevo título' }, undefined, undefined);
   });
 
   it('answers 409 and writes nothing when the client edited an older version', async () => {
@@ -299,7 +337,7 @@ describe('taskService.update — change detection', () => {
 
     await taskService.update('task-1', 'user-1', 'proj-1', { title: 'x', expectedUpdatedAt: mockTask.updatedAt.toISOString() });
 
-    expect(taskRepository.update).toHaveBeenCalledWith('task-1', 'proj-1', expect.objectContaining({ title: 'x' }), mockTask.updatedAt);
+    expect(taskRepository.update).toHaveBeenCalledWith('task-1', 'proj-1', expect.objectContaining({ title: 'x' }), mockTask.updatedAt, undefined);
   });
 
   it('answers 409 when the task changed between the check and the write, 404 when it was deleted', async () => {
@@ -317,7 +355,7 @@ describe('taskService.update — change detection', () => {
 
     await taskService.update('task-1', 'user-1', 'proj-1', { description: '   ' });
 
-    expect(taskRepository.update).toHaveBeenCalledWith('task-1', 'proj-1', expect.objectContaining({ description: null }), undefined);
+    expect(taskRepository.update).toHaveBeenCalledWith('task-1', 'proj-1', expect.objectContaining({ description: null }), undefined, undefined);
     expect(activityRepository.create).toHaveBeenCalledWith(expect.objectContaining({
       metadata: expect.objectContaining({ changes: expect.objectContaining({ description: { from: 'Texto anterior', to: null } }) }),
     }));

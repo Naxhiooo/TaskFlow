@@ -24,6 +24,11 @@ export const realtime = {
     getIo()?.to(room(projectId)).emit('task:deleted', taskId);
   },
 
+  /** A task moved into a column: the new position of each other task there that shifted. */
+  tasksReordered: (projectId: string, positions: Array<{ id: string; position: number }>): void => {
+    if (positions.length) getIo()?.to(room(projectId)).emit('task:positions', positions);
+  },
+
   /**
    * After a change that does not go through the task's own update (its labels, its comments, a member who
    * left): reads those tasks again and sends them. A failure is only logged, since the change is saved.

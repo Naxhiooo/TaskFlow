@@ -1,4 +1,5 @@
 import { ProjectRole } from '../interfaces/project.interface';
+import { ITask } from '../interfaces/task.interface';
 
 /**
  * Who can do what in a project: the same table as the API's (backend/src/config/permissions.ts), so the SPA
@@ -32,5 +33,14 @@ export const can = (role: ProjectRole | null | undefined, action: ProjectAction)
 /** Acting on another member, or on an invitation for a role: only on a role below one's own. */
 export const outranks = (actor: ProjectRole | null | undefined, target: ProjectRole): boolean =>
   !!actor && rank(actor) > rank(target);
+
+/** Editing, moving or deleting a task: any of them for an ADMIN, only one's own for a MEMBER (created or assigned). */
+export const canEditTask = (
+  role: ProjectRole | null | undefined,
+  userId: string | null | undefined,
+  task: Pick<ITask, 'creatorId' | 'assignees'>,
+): boolean =>
+  can(role, 'task.editAny')
+  || (!!userId && (task.creatorId === userId || (task.assignees?.some((a) => a.userId === userId) ?? false)));
 
 export const ROLE_LABELS: Record<ProjectRole, string> = { OWNER: 'Dueño', ADMIN: 'Administrador', MEMBER: 'Miembro' };

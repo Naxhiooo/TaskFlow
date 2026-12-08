@@ -19,11 +19,12 @@ describe('ProjectDetailComponent', () => {
     tasks, loadError,
     loadByProject: vi.fn(),
     refresh: vi.fn(() => of(undefined)),
-    addFromSocket: vi.fn(), updateFromSocket: vi.fn(), removeFromSocket: vi.fn(),
+    addFromSocket: vi.fn(), updateFromSocket: vi.fn(), removeFromSocket: vi.fn(), applyPlaces: vi.fn(),
   };
   const router = { navigate: vi.fn(() => Promise.resolve(true)) };
   const toast = { error: vi.fn() };
   let created: Subject<ITask>;
+  let positions: Subject<Array<{ id: string; position: number }>>;
   let connects: Subject<void>;
   let socket: Record<string, unknown>;
 
@@ -43,11 +44,12 @@ describe('ProjectDetailComponent', () => {
     tasks.set([]);
     loadError.set(false);
     created = new Subject();
+    positions = new Subject();
     connects = new Subject();
     socket = {
       connected: false, joinProject: vi.fn(), leaveProject: vi.fn(),
       onTaskCreated: () => created, onTaskUpdated: () => new Subject(), onTaskDeleted: () => new Subject(),
-      onConnect: () => connects,
+      onTaskPositions: () => positions, onConnect: () => connects,
     };
     TestBed.configureTestingModule({
       imports: [ProjectDetailComponent],
@@ -126,6 +128,15 @@ describe('ProjectDetailComponent', () => {
 
     expect(taskService.addFromSocket).toHaveBeenCalledTimes(1);
     expect(taskService.addFromSocket).toHaveBeenCalledWith(task('t1', 'p1'));
+  });
+
+  it('puts in their new places the cards that a move on any board shifted', () => {
+    board([]);
+    create({ id: 'p1' });
+
+    positions.next([{ id: 't2', position: 3 }]);
+
+    expect(taskService.applyPlaces).toHaveBeenCalledWith([{ id: 't2', position: 3 }]);
   });
 
   it('opens the list with the filters of a figure from the stats, and drops them for another project', () => {

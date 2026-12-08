@@ -11,6 +11,8 @@ export interface ServerToClientEvents {
   'task:created': (task: ITask) => void;
   'task:updated': (task: Partial<ITask> & { id: string }) => void;
   'task:deleted': (taskId: string) => void;
+  /** After a move: the new position of each task that shifted in that column. */
+  'task:positions': (positions: Array<{ id: string; position: number }>) => void;
   'comment:created': (comment: IComment) => void;
   'member:joined': (data: { userId: string; name: string }) => void;
   'member:left': (data: { userId: string }) => void;

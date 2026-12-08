@@ -6,16 +6,35 @@ import { isReportedGlobally } from '../../../../core/interceptors/error.intercep
 import { LoadErrorComponent } from '../../../../shared/components/load-error/load-error.component';
 import { TaskService } from '../../services/task.service';
 import { ProjectService } from '../../services/project.service';
+import { AuthService } from '../../../auth/services/auth.service';
 import { TaskCardComponent } from '../task-card/task-card.component';
 import { KanbanFiltersComponent } from '../kanban-filters/kanban-filters.component';
 import { StatusLabelPipe } from '../../../../shared/pipes/status-label.pipe';
 import { ITask, ITaskFilters, TASK_STATUS_ORDER, TaskStatus } from '../../../../shared/interfaces/task.interface';
 import { IProjectMember } from '../../../../shared/interfaces/project.interface';
 import { localToday } from '../../../../shared/utils/date-only.utils';
+import { canEditTask } from '../../../../shared/utils/permissions';
 import { matchesFilters } from '../../utils/task-filters';
 
 const SCROLL_ZONE = 80;  // px from edge that activates auto-scroll
 const MAX_SPEED   = 18;  // max px scrolled per animation frame
+
+const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+/** The order of a column, the API's: by position, and the oldest first when two share one. */
+const byPlace = (a: ITask, b: ITask): number =>
+  a.position - b.position || compare(a.createdAt, b.createdAt) || compare(a.id, b.id);
+
+/**
+ * Where a card dropped at `index` of a column as shown goes in the whole column (both without the card): right
+ * before the card it was dropped above, else right after the card it was dropped below, else at the end.
+ */
+const placeInColumn = (column: ITask[], shown: ITask[], index: number): number => {
+  const indexOf = (task: ITask | undefined) => (task ? column.findIndex((t) => t.id === task.id) : -1);
+  const next = indexOf(shown[index]);
+  if (next >= 0) return next;
+  const previous = indexOf(shown[index - 1]);
+  return previous >= 0 ? previous + 1 : column.length;
+};
 
 @Component({
   selector: 'app-kanban-board',
@@ -42,6 +61,7 @@ export class KanbanBoardComponent implements OnDestroy {
   constructor(
     public  taskService:    TaskService,
     public  projectService: ProjectService,
+    private auth:           AuthService,
     private zone:           NgZone,
     private toast:          ToastService,
   ) {}
@@ -60,10 +80,20 @@ export class KanbanBoardComponent implements OnDestroy {
     return this.taskService.tasks().filter((task) => matchesFilters(task, filters, today));
   });
 
+  /** The user and their role in the project. */
+  private readonly me = computed(() => {
+    const id = this.auth.currentUser()?.id ?? null;
+    return { id, role: this.projectService.selected()?.members?.find((m) => m.userId === id)?.role ?? null };
+  });
+
   getColumnTasks(status: TaskStatus): ITask[] {
-    return this.filteredTasks()
-      .filter((t) => t.status === status)
-      .sort((a, b) => a.position - b.position);
+    return this.filteredTasks().filter((t) => t.status === status).sort(byPlace);
+  }
+
+  /** Only the cards the user may change can be dragged: a MEMBER's own (the API refuses the rest). */
+  canMove(task: ITask): boolean {
+    const { id, role } = this.me();
+    return canEditTask(role, id, task);
   }
 
 
@@ -116,15 +146,21 @@ export class KanbanBoardComponent implements OnDestroy {
 
     if (sameColumn && event.previousIndex === event.currentIndex) return;
 
-    const newPosition = event.currentIndex;
+    // The drop index is in the column as shown, which the filters may cut down; the API wants the place in the
+    // whole column. Both without the card.
+    const column = this.taskService.tasks().filter((t) => t.status === targetStatus && t.id !== task.id).sort(byPlace);
+    const shown  = event.container.data.filter((t) => t.id !== task.id);
+    const index  = placeInColumn(column, shown, event.currentIndex);
 
-    // Optimistic update
-    this.taskService.updateFromSocket({ id: task.id, status: targetStatus, position: newPosition });
+    // The board shows the move at once, the column numbered as the API numbers it; a failure puts it all back.
+    const before = [task, ...column].map(({ id, status, position }) => ({ id, status, position }));
+    this.taskService.applyPlaces([...column.slice(0, index), task, ...column.slice(index)]
+      .map(({ id }, position) => ({ id, status: targetStatus, position })));
 
-    this.taskService.update(this.projectId, task.id, { status: targetStatus, position: newPosition })
+    this.taskService.update(this.projectId, task.id, { status: targetStatus, position: index })
       .subscribe({
         error: (err: HttpErrorResponse) => {
-          this.taskService.updateFromSocket({ id: task.id, status: task.status, position: task.position });
+          this.taskService.applyPlaces(before);
           if (isReportedGlobally(err)) return;
           if (err.status === 404) {
             this.taskService.removeFromSocket(task.id);

@@ -38,12 +38,4 @@ export class LabelService {
       tap(() => this.labels.update((l) => l.filter((x) => x.id !== labelId)))
     );
   }
-
-  addToTask(projectId: string, labelId: string, taskId: string) {
-    return this.http.post(`${this.url(projectId)}/${labelId}/tasks/${taskId}`, {});
-  }
-
-  removeFromTask(projectId: string, labelId: string, taskId: string) {
-    return this.http.delete(`${this.url(projectId)}/${labelId}/tasks/${taskId}`);
-  }
 }

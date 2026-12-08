@@ -47,6 +47,7 @@
           <app-task-card
             cdkDrag
             [cdkDragData]="task"
+            [cdkDragDisabled]="!canMove(task)"
             [task]="task"
             [projectId]="projectId"
             (cdkDragStarted)="onDragStarted()"

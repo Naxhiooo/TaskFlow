@@ -51,6 +51,9 @@ export interface IUpdateTaskRequest {
   /** Calendar day, YYYY-MM-DD; null clears it. */
   dueDate?: string | null;
   assigneeIds?: string[];
+  /** All the task's labels: the list replaces the ones it has. */
+  labelIds?: string[];
+  /** Where a moved card goes: its index in the column of its status, counted without it. */
   position?: number;
   /** updatedAt of the version being edited: the API answers 409 if the task changed since. */
   expectedUpdatedAt?: string;

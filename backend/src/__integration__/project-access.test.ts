@@ -404,6 +404,79 @@ runs('project access, end to end', () => {
     });
   });
 
+  describe('the order of a column, the labels and the comment counts of a task', () => {
+    type Card = { id: string; title: string; status: string; position: number; labels: Array<{ label: { id: string } }>; _count: { comments: number } };
+    let projectId = '';
+    const json = async (method: string, route: string, body?: unknown) => {
+      const res = await fetch(`${base}/api/v1/projects/${projectId}${route}`, {
+        method,
+        headers: { Authorization: `Bearer ${users.owner.token}`, 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      return { status: res.status, data: ((await res.json()) as { data: unknown }).data };
+    };
+    const board = async () => (await json('GET', '/tasks')).data as Card[];
+    const card = async (title: string) => (await board()).find((task) => task.title === title)!;
+    /** A column as the board reads it: "title:position", in the order the API gives. */
+    const column = async (status: string) =>
+      (await board()).filter((task) => task.status === status).map((task) => `${task.title}:${task.position}`);
+
+    beforeAll(async () => {
+      projectId = (await prisma.project.create({
+        data: { name: 'orden', slug: `${TAG}-orden`, members: { create: [{ userId: users.owner.id, role: Role.OWNER }] } },
+      })).id;
+    });
+
+    it('puts each new task at the end of its column, also when several arrive at the same moment', async () => {
+      for (const title of ['uno', 'dos', 'tres']) expect((await json('POST', '/tasks', { title, status: 'TODO' })).status).toBe(201);
+      expect(await column('TODO')).toEqual(['uno:0', 'dos:1', 'tres:2']);
+
+      await Promise.all(['a', 'b', 'c', 'd'].map((title) => json('POST', '/tasks', { title, status: 'BACKLOG' })));
+      expect((await board()).filter((task) => task.status === 'BACKLOG').map((task) => task.position)).toEqual([0, 1, 2, 3]);
+    });
+
+    it('puts a moved task where it was dropped and numbers its column again', async () => {
+      const moved = await json('PUT', `/tasks/${(await card('tres')).id}`, { position: 0 });
+      expect(moved.data).toMatchObject({ title: 'tres', position: 0 });
+      expect(await column('TODO')).toEqual(['tres:0', 'uno:1', 'dos:2']);
+
+      await json('PUT', `/tasks/${(await card('uno')).id}`, { status: 'DONE', position: 0 });
+      expect(await column('DONE')).toEqual(['uno:0']);
+      expect(await column('TODO')).toEqual(['tres:0', 'dos:2']);
+    });
+
+    it('sends a task whose status changes to the end of its new column', async () => {
+      await json('PUT', `/tasks/${(await card('tres')).id}`, { status: 'DONE' });
+      expect(await column('DONE')).toEqual(['uno:0', 'tres:1']);
+    });
+
+    it('keeps one order for tasks that share a position: the oldest first', async () => {
+      await prisma.$executeRaw`UPDATE tasks SET position = 0 WHERE project_id = ${projectId} AND status = 'DONE'`;
+      expect(await column('DONE')).toEqual(['uno:0', 'tres:0']);
+    });
+
+    it('saves the labels with the rest of the task and answers it with them, only labels of the project', async () => {
+      const label = await prisma.label.create({ data: { projectId, name: 'Etiqueta', color: '#123456' } });
+      const dos = await card('dos');
+
+      const saved = await json('PUT', `/tasks/${dos.id}`, { labelIds: [label.id], title: 'dos' });
+      expect(saved.status).toBe(200);
+      expect((saved.data as Card).labels.map((l) => l.label.id)).toEqual([label.id]);
+      expect((await json('PUT', `/tasks/${dos.id}`, { labelIds: [ids.labelB] })).status).toBe(400);
+      expect((await card('dos')).labels.map((l) => l.label.id)).toEqual([label.id]);
+      expect(((await json('PUT', `/tasks/${dos.id}`, { labelIds: [] })).data as Card).labels).toEqual([]);
+    });
+
+    it('counts the comments of each task on the board and of a task alone', async () => {
+      const dos = await card('dos');
+      await prisma.comment.createMany({ data: ['uno', 'dos'].map((content) => ({ taskId: dos.id, authorId: users.owner.id, content })) });
+
+      const counts = Object.fromEntries((await board()).map((task) => [task.title, task._count.comments]));
+      expect(counts).toMatchObject({ uno: 0, dos: 2, tres: 0 });
+      expect(((await json('GET', `/tasks/${dos.id}`)).data as Card)._count).toEqual({ comments: 2 });
+    });
+  });
+
   describe('deleting a task', () => {
     it('archives it: it disappears, and whoever could delete it can restore it', async () => {
       const task = await prisma.task.create({ data: { title: `${TAG} borrable`, projectId: ids.projectA, creatorId: users.member.id } });

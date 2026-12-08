@@ -112,6 +112,15 @@ export class TaskService {
     this.tasks.update((list) => list.filter((t) => t.id !== taskId));
   }
 
+  /**
+   * Places of tasks on the board: those a move shifted in their column (the API sends them to every board of the
+   * project), or the cards a move here changes before it is saved. A place has no version: it always applies.
+   */
+  applyPlaces(places: Array<Pick<ITask, 'id' | 'position'> & Partial<Pick<ITask, 'status'>>>): void {
+    const byId = new Map(places.map((place) => [place.id, place]));
+    this.tasks.update((list) => list.map((t) => (byId.has(t.id) ? { ...t, ...byId.get(t.id) } : t)));
+  }
+
   /** Adds the task, or applies this version of it if it is already on the board. */
   private upsert(task: ITask): void {
     this.tasks.update((list) => (list.some((t) => t.id === task.id) ? this.merged(list, task) : [...list, task]));
