@@ -52,4 +52,15 @@ describe('activityController.getByProject', () => {
     expect(items[0].metadata).toEqual({ role: 'MEMBER' });
     expect(items[1].metadata).toEqual({ title: 'Tarea' });
   });
+
+  it('reads only the entries about one task when asked: its history', async () => {
+    (activityRepository.findByProject as jest.Mock).mockResolvedValue([]);
+    (activityRepository.countByProject as jest.Mock).mockResolvedValue(0);
+    const TASK = '33333333-3333-4333-8333-333333333333';
+
+    await call(activityController.getByProject, { params: { projectId: PROJECT }, query: { entityId: TASK, page: '2', limit: '10' } });
+
+    expect(activityRepository.findByProject).toHaveBeenCalledWith(PROJECT, 10, 10, TASK);
+    expect(activityRepository.countByProject).toHaveBeenCalledWith(PROJECT, TASK);
+  });
 });

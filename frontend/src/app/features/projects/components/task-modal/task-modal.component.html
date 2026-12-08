@@ -205,6 +205,20 @@
       @if (isEdit) {
         <div class="modal-divider"></div>
         <app-task-comments [projectId]="projectId" [taskId]="task!.id" [members]="members" />
+
+        <!-- Lo que pasó con la tarea: cambios, asignaciones y comentarios. Se carga al abrirlo, cada vez. -->
+        <div class="modal-divider"></div>
+        <section class="task-history">
+          <button type="button" class="task-history-toggle" [attr.aria-expanded]="showHistory()"
+                  aria-controls="task-history-feed" (click)="showHistory.set(!showHistory())">
+            <span aria-hidden="true">{{ showHistory() ? '▾' : '▸' }}</span> Historial
+          </button>
+          <div id="task-history-feed" class="task-history-feed" [hidden]="!showHistory()">
+            @if (showHistory()) {
+              <app-activity-feed [projectId]="projectId" [entityId]="task!.id" />
+            }
+          </div>
+        </section>
       }
 
     </div>

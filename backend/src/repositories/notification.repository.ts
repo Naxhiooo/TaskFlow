@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database.config';
 import { ICreateNotificationDto } from '../interfaces/notification.interface';
 
@@ -40,9 +41,9 @@ export const notificationRepository = {
       where: { type: 'project.invited', metadata: { path: ['invitationId'], equals: invitationId } },
     })) > 0,
 
-  /** The invitee's notification of an invitation that was cancelled. */
-  deleteForInvitation: (invitationId: string) =>
-    prisma.notification.deleteMany({
+  /** The invitee's notification of an invitation that was cancelled (in the caller's transaction, when it gives one). */
+  deleteForInvitation: (invitationId: string, db: Prisma.TransactionClient = prisma) =>
+    db.notification.deleteMany({
       where: { type: 'project.invited', metadata: { path: ['invitationId'], equals: invitationId } },
     }),
 };

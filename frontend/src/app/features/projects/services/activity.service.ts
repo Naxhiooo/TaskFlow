@@ -5,7 +5,8 @@ import { IActivity, IActivityPage } from '../../../shared/interfaces/activity.in
 import { IApiResponse } from '../../../shared/interfaces/api-response.interface';
 import { environment } from '../../../../environments/environment';
 
-@Injectable({ providedIn: 'root' })
+/** The state of one feed: each app-activity-feed provides its own (the project's, and a task's history in its modal). */
+@Injectable()
 export class ActivityService {
   readonly items    = signal<IActivity[]>([]);
   readonly total    = signal(0);
@@ -17,13 +18,13 @@ export class ActivityService {
 
   constructor(private http: HttpClient) {}
 
-  load(projectId: string, page = 1) {
+  /** A page of the project's activity, or with `entityId` of one task's history. */
+  load(projectId: string, page = 1, entityId?: string) {
     this.loading.set(true);
     if (page === 1) this.loadError.set(false);
+    const params: Record<string, string | number> = { page, limit: 20, ...(entityId && { entityId }) };
     return this.http
-      .get<IApiResponse<IActivityPage>>(
-        `${environment.apiUrl}/projects/${projectId}/activity?page=${page}&limit=20`
-      )
+      .get<IApiResponse<IActivityPage>>(`${environment.apiUrl}/projects/${projectId}/activity`, { params })
       .pipe(
         tap((res) => {
           const data = res.data!;

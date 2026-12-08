@@ -2,6 +2,7 @@ import { notificationRepository } from '../repositories/notification.repository'
 import { projectRepository } from '../repositories/project.repository';
 import { notificationPreferenceService } from './notification-preference.service';
 import { getIo } from '../config/io.config';
+import { logger } from '../utils/logger.utils';
 import { ICreateNotificationDto, INotification } from '../interfaces/notification.interface';
 
 type StoredNotification = Awaited<ReturnType<typeof notificationRepository.create>>;
@@ -28,10 +29,20 @@ const withProjectNames = async (userId: string, items: StoredNotification[]) => 
 };
 
 export const notificationService = {
-  /** To the bell, unless the user turned that type, or that project, off (notification-preference.service). */
+  /**
+   * To the bell, unless the user turned that type, or that project, off (notification-preference.service). It follows
+   * a change already saved: one that fails is logged and answers null, and the change still succeeds.
+   */
   send: async (dto: ICreateNotificationDto) => {
-    if (!(await notificationPreferenceService.wants(dto.userId, dto.type, dto.projectId, 'inApp'))) return null;
-    return notificationService.deliver(dto);
+    try {
+      if (!(await notificationPreferenceService.wants(dto.userId, dto.type, dto.projectId, 'inApp'))) return null;
+      return await notificationService.deliver(dto);
+    } catch (err) {
+      logger.error('Notification failed after the change was saved', {
+        type: dto.type, error: err instanceof Error ? err.message : String(err),
+      });
+      return null;
+    }
   },
 
   /** Without looking at the settings: for a caller that already did (the reminders job reads them once per person). */

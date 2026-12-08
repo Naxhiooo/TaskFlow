@@ -44,13 +44,20 @@ describe('projectService.create', () => {
     (activityRepository.create as jest.Mock).mockResolvedValue(undefined);
   });
 
-  it('only passes name, description and the generated slug to the repository', async () => {
+  it('only passes name, description and the generated slug to the repository, with its owner', async () => {
     await projectService.create('user-1', { name: 'Web', description: 'Sitio nuevo', ...injected } as never);
 
+    // The repository adds the owner in the same write: a project never exists without one.
     expect(projectRepository.create).toHaveBeenCalledWith({
       name: 'Web', description: 'Sitio nuevo', slug: expect.any(String),
-    });
+    }, 'user-1');
     expect((projectRepository.create as jest.Mock).mock.calls[0][0].slug).not.toBe('robado');
+  });
+
+  it('creates the project even when its activity entry cannot be saved', async () => {
+    (activityRepository.create as jest.Mock).mockRejectedValueOnce(new Error('Mongo down'));
+
+    await expect(projectService.create('user-1', { name: 'Web' })).resolves.toEqual({ id: PROJECT, name: 'Web' });
   });
 });
 
@@ -223,19 +230,71 @@ describe('projectService.getById', () => {
   });
 });
 
-describe('projectService.acceptInvitationById', () => {
-  it('joins as MEMBER when an older invitation still says OWNER', async () => {
-    (invitationRepository.findById as jest.Mock).mockResolvedValue({
-      id: 'inv-1', status: 'PENDING', expiresAt: new Date(Date.now() + 60_000),
-      email: 'nueva@test.dev', projectId: PROJECT, role: Role.OWNER,
-    });
+describe('projectService.acceptInvitation and acceptInvitationById', () => {
+  const invitation = {
+    id: 'inv-1', status: 'PENDING', expiresAt: new Date(Date.now() + 60_000),
+    email: 'nueva@test.dev', projectId: PROJECT, role: Role.MEMBER, project: { archivedAt: null },
+  };
+  const members = [
+    { userId: 'owner-1', role: Role.OWNER }, { userId: 'admin-1', role: Role.ADMIN }, { userId: 'member-1', role: Role.MEMBER },
+  ];
+
+  beforeEach(() => {
+    (invitationRepository.findById as jest.Mock).mockResolvedValue(invitation);
+    (invitationRepository.findByToken as jest.Mock).mockResolvedValue(invitation);
+    (invitationRepository.accept as jest.Mock).mockResolvedValue('joined');
     (userRepository.findById as jest.Mock).mockResolvedValue({ id: 'user-7', email: 'nueva@test.dev', name: 'Nueva' });
-    (projectRepository.findMember as jest.Mock).mockResolvedValue(null);
-    (projectRepository.findById as jest.Mock).mockResolvedValue({ id: PROJECT, name: 'Web', members: [] });
+    (projectRepository.findById as jest.Mock).mockResolvedValue({ id: PROJECT, name: 'Web', members });
+  });
+
+  it('joins as MEMBER when an older invitation still says OWNER', async () => {
+    (invitationRepository.findById as jest.Mock).mockResolvedValue({ ...invitation, role: Role.OWNER });
 
     await projectService.acceptInvitationById('inv-1', 'user-7');
 
-    expect(projectRepository.addMember).toHaveBeenCalledWith(PROJECT, 'user-7', Role.MEMBER);
+    expect(invitationRepository.accept).toHaveBeenCalledWith('inv-1', PROJECT, 'user-7', Role.MEMBER);
+  });
+
+  it.each([
+    ['its link', () => projectService.acceptInvitation('secreto', 'user-7')],
+    ['the bell', () => projectService.acceptInvitationById('inv-1', 'user-7')],
+  ])('accepts it and joins in one step from %s, logs it and tells the managers', async (_from, accept) => {
+    await expect(accept()).resolves.toEqual({ projectId: PROJECT });
+
+    expect(invitationRepository.accept).toHaveBeenCalledWith('inv-1', PROJECT, 'user-7', Role.MEMBER);
+    expect(activityRepository.create).toHaveBeenCalledWith(expect.objectContaining({ action: 'member.joined', entityId: 'user-7' }));
+    expect((notificationService.send as jest.Mock).mock.calls.map(([n]) => n.userId)).toEqual(['owner-1', 'admin-1']);
+  });
+
+  it('refuses an invitation accepted, declined or cancelled meanwhile, and tells nobody', async () => {
+    (invitationRepository.accept as jest.Mock).mockResolvedValue('gone');
+
+    await expect(projectService.acceptInvitationById('inv-1', 'user-7'))
+      .rejects.toThrow(new AppError('Invitación no válida o ya utilizada.', 400));
+    expect(activityRepository.create).not.toHaveBeenCalled();
+    expect(notificationService.send).not.toHaveBeenCalled();
+  });
+
+  it('accepts it quietly for someone who was a member already', async () => {
+    (invitationRepository.accept as jest.Mock).mockResolvedValue('member');
+
+    await expect(projectService.acceptInvitationById('inv-1', 'user-7')).resolves.toEqual({ projectId: PROJECT });
+    expect(activityRepository.create).not.toHaveBeenCalled();
+    expect(notificationService.send).not.toHaveBeenCalled();
+  });
+
+  it('refuses an invitation for another address', async () => {
+    (userRepository.findById as jest.Mock).mockResolvedValue({ id: 'user-8', email: 'otra@test.dev', name: 'Otra' });
+
+    await expect(projectService.acceptInvitationById('inv-1', 'user-8')).rejects.toMatchObject({ statusCode: 403 });
+    expect(invitationRepository.accept).not.toHaveBeenCalled();
+  });
+
+  it('still joins when the managers cannot be told', async () => {
+    (projectRepository.findById as jest.Mock).mockRejectedValueOnce(new Error('connection lost'));
+
+    await expect(projectService.acceptInvitationById('inv-1', 'user-7')).resolves.toEqual({ projectId: PROJECT });
+    expect(invitationRepository.accept).toHaveBeenCalled();
   });
 });
 
@@ -329,6 +388,13 @@ describe('projectService.changeMemberRole', () => {
     expect(notificationService.send).toHaveBeenCalledWith(expect.objectContaining({
       userId: 'member-1', type: 'member.role_changed', body: 'Dueña te hizo administrador del proyecto',
     }));
+  });
+
+  it('changes the role even when the entry and the notice fail afterwards', async () => {
+    (userRepository.findById as jest.Mock).mockRejectedValueOnce(new Error('connection lost'));
+
+    await expect(projectService.changeMemberRole(PROJECT, 'owner-1', 'member-1', Role.ADMIN))
+      .resolves.toEqual({ userId: 'member-1', role: Role.ADMIN });
   });
 
   it('changes nothing when the member already has that role', async () => {
@@ -428,7 +494,7 @@ describe('projectService.delete and restore', () => {
     });
 
     await expect(projectService.acceptInvitationById('inv-1', 'user-7')).rejects.toThrow(new AppError('Ese proyecto fue eliminado.', 400));
-    expect(projectRepository.addMember).not.toHaveBeenCalled();
+    expect(invitationRepository.accept).not.toHaveBeenCalled();
   });
 });
 
@@ -471,6 +537,12 @@ describe('projectService.notifyPendingInvitations', () => {
       metadata: { invitationId: 'inv-2', projectName: 'Móvil', role: Role.MEMBER },
     }));
   });
+
+  it('never fails the activation that calls it', async () => {
+    (invitationRepository.findActiveForEmail as jest.Mock).mockRejectedValueOnce(new Error('connection lost'));
+
+    await expect(projectService.notifyPendingInvitations('user-7', 'nueva@test.dev')).resolves.toBeUndefined();
+  });
 });
 
 describe('projectService.cancelInvitation and resendInvitation', () => {
@@ -484,14 +556,14 @@ describe('projectService.cancelInvitation and resendInvitation', () => {
     (userRepository.findById as jest.Mock).mockResolvedValue({ id: 'admin-1', name: 'Ana' });
     (emailService.sendInvitationEmail as jest.Mock).mockResolvedValue(undefined);
     (invitationRepository.extend as jest.Mock).mockResolvedValue({ ...pending, expiresAt: new Date() });
+    (invitationRepository.cancel as jest.Mock).mockResolvedValue(true);
   });
 
-  it('cancelling deletes the invitation and the notification that offered it', async () => {
+  it('cancelling deletes the invitation and the notification that offered it, in one step', async () => {
     await projectService.cancelInvitation(PROJECT, 'admin-1', 'inv-1');
 
     expect(invitationRepository.findPendingInProject).toHaveBeenCalledWith('inv-1', PROJECT);
-    expect(invitationRepository.delete).toHaveBeenCalledWith('inv-1');
-    expect(notificationRepository.deleteForInvitation).toHaveBeenCalledWith('inv-1');
+    expect(invitationRepository.cancel).toHaveBeenCalledWith('inv-1');
   });
 
   it('answers 404 for an invitation that is not pending in this project', async () => {
@@ -499,7 +571,14 @@ describe('projectService.cancelInvitation and resendInvitation', () => {
 
     await expect(projectService.cancelInvitation(PROJECT, 'admin-1', 'inv-x')).rejects.toMatchObject({ statusCode: 404 });
     await expect(projectService.resendInvitation(PROJECT, 'admin-1', 'inv-x')).rejects.toMatchObject({ statusCode: 404 });
-    expect(invitationRepository.delete).not.toHaveBeenCalled();
+    expect(invitationRepository.cancel).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 when it was accepted or declined while cancelling it', async () => {
+    (invitationRepository.cancel as jest.Mock).mockResolvedValue(false);
+
+    await expect(projectService.cancelInvitation(PROJECT, 'admin-1', 'inv-1'))
+      .rejects.toThrow(new AppError('Esa invitación ya no está pendiente.', 404));
   });
 
   it('lets only the owner cancel or resend an invitation as ADMIN', async () => {
@@ -507,7 +586,7 @@ describe('projectService.cancelInvitation and resendInvitation', () => {
 
     await expect(projectService.cancelInvitation(PROJECT, 'admin-1', 'inv-1')).rejects.toMatchObject({ statusCode: 403 });
     await expect(projectService.resendInvitation(PROJECT, 'admin-1', 'inv-1')).rejects.toMatchObject({ statusCode: 403 });
-    expect(invitationRepository.delete).not.toHaveBeenCalled();
+    expect(invitationRepository.cancel).not.toHaveBeenCalled();
     expect(emailService.sendInvitationEmail).not.toHaveBeenCalled();
   });
 

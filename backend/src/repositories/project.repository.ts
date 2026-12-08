@@ -66,18 +66,21 @@ export const projectRepository = {
     (await prisma.project.findMany({ where: { archivedAt: { lt: cutoff } }, select: { id: true } })).map((p) => p.id),
 
   // Prisma applies relation fields in `data` (members, tasks, labels…) as nested writes, so only the
-  // project's own columns are copied, whatever object the caller passes.
-  create: (data: { name: string; description?: string | null; slug: string }) =>
-    prisma.project.create({ data: { name: data.name, description: data.description, slug: data.slug } }),
+  // project's own columns are copied, whatever object the caller passes. Its owner joins in the same write: a
+  // project never exists without one.
+  create: (data: { name: string; description?: string | null; slug: string }, ownerId: string) =>
+    prisma.project.create({
+      data: {
+        name: data.name, description: data.description, slug: data.slug,
+        members: { create: { userId: ownerId, role: Role.OWNER } },
+      },
+    }),
 
   update: (id: string, data: { name?: string; description?: string | null }) =>
     prisma.project.update({ where: { id }, data: { name: data.name, description: data.description } }),
 
   delete: (id: string) =>
     prisma.project.delete({ where: { id } }),
-
-  addMember: (projectId: string, userId: string, role: Role = Role.MEMBER) =>
-    prisma.projectMember.create({ data: { projectId, userId, role } }),
 
   findMember: (projectId: string, userId: string) =>
     prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId } } }),

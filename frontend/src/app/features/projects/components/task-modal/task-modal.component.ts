@@ -6,6 +6,7 @@ import { TaskService } from '../../services/task.service';
 import { LabelService } from '../../services/label.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { TaskCommentsComponent } from '../task-comments/task-comments.component';
+import { ActivityFeedComponent } from '../activity-feed/activity-feed.component';
 import { ConfirmDialogService } from '../../../../shared/services/confirm-dialog.service';
 import { AuthService } from '../../../auth/services/auth.service';
 import { ITask, ITaskAssignee, ICreateTaskRequest, IUpdateTaskRequest, TaskStatus, TaskPriority } from '../../../../shared/interfaces/task.interface';
@@ -44,7 +45,7 @@ const draftFromTask = (task: ITask): TaskDraft => ({
 @Component({
   selector: 'app-task-modal',
   standalone: true,
-  imports: [ReactiveFormsModule, TaskCommentsComponent, SlicePipe],
+  imports: [ReactiveFormsModule, TaskCommentsComponent, ActivityFeedComponent, SlicePipe],
   templateUrl: './task-modal.component.html',
 })
 export class TaskModalComponent implements OnInit {
@@ -58,6 +59,8 @@ export class TaskModalComponent implements OnInit {
 
   form!: FormGroup;
   readonly loading = signal(false);
+  /** The task's history, under its comments: closed until asked for. */
+  readonly showHistory = signal(false);
   readonly error   = signal('');
 
   // The version being edited: saving sends only what differs from it, plus its updatedAt, so the API can

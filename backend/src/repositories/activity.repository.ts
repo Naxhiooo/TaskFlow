@@ -1,19 +1,22 @@
 import { ActivityModel } from '../models/activity.model';
 import { ICreateActivityDto } from '../interfaces/activity.interface';
 
+/** The project's entries, or with `entityId` only those about one thing in it: a task's history. */
+const ofProject = (projectId: string, entityId?: string) => (entityId ? { projectId, entityId } : { projectId });
+
 export const activityRepository = {
   create: (data: ICreateActivityDto) =>
     ActivityModel.create(data),
 
-  findByProject: (projectId: string, limit = 50, skip = 0) =>
-    ActivityModel.find({ projectId })
+  findByProject: (projectId: string, limit = 50, skip = 0, entityId?: string) =>
+    ActivityModel.find(ofProject(projectId, entityId))
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
       .lean(),
 
-  countByProject: (projectId: string) =>
-    ActivityModel.countDocuments({ projectId }),
+  countByProject: (projectId: string, entityId?: string) =>
+    ActivityModel.countDocuments(ofProject(projectId, entityId)),
 
   /** The log of a purged project. */
   deleteForProject: (projectId: string) =>

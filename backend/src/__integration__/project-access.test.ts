@@ -10,6 +10,7 @@ import { prisma } from '../config/database.config';
 import { signAccessToken } from '../utils/jwt.utils';
 import { emailService } from '../services/email.service';
 import { hashPassword } from '../utils/hash.utils';
+import { invitationRepository } from '../repositories/invitation.repository';
 import { purgeArchived } from '../jobs/purge-archived.job';
 import { sendDueReminders } from '../jobs/due-reminders.job';
 
@@ -367,6 +368,70 @@ runs('project access, end to end', () => {
 
       expect(statuses.sort()).toEqual([201, 409, 409]);
       expect(await prisma.projectInvitation.count({ where: { projectId: ids.projectA, email, status: 'PENDING' } })).toBe(1);
+    });
+  });
+
+  describe('writes of several steps, in one transaction', () => {
+    const joiner  = { id: '', email: `${TAG}-acepta@example.test`, token: '' };
+    const invitee = { id: '', email: `${TAG}-cancelada@example.test` };
+    const as = (token: string, method: string, route: string, body?: unknown) => fetch(`${base}/api/v1${route}`, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, ...(body !== undefined && { 'Content-Type': 'application/json' }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+
+    beforeAll(async () => {
+      const user = await prisma.user.create({ data: { name: 'ZZ acepta', email: joiner.email, emailVerified: true } });
+      Object.assign(joiner, { id: user.id, token: signAccessToken({ sub: user.id, email: joiner.email }) });
+      invitee.id = (await prisma.user.create({ data: { name: 'ZZ cancelada', email: invitee.email, emailVerified: true } })).id;
+    });
+
+    it('creates a project together with its owner', async () => {
+      const res = await as(joiner.token, 'POST', '/projects', { name: `${TAG} propio` });
+      const { data } = (await res.json()) as { data: { members: Array<{ userId: string; role: string }> } };
+
+      expect(res.status).toBe(201);
+      expect(data.members).toEqual([expect.objectContaining({ userId: joiner.id, role: 'OWNER' })]);
+    });
+
+    it('joins once when one invitation is accepted twice at the same moment, and tells each manager once', async () => {
+      const invitation = await prisma.projectInvitation.create({
+        data: { token: `${TAG}-acepta`, projectId: ids.projectC, email: joiner.email, expiresAt: new Date(Date.now() + 60_000) },
+      });
+
+      const statuses = await Promise.all([1, 2].map(async () =>
+        (await as(joiner.token, 'POST', `/projects/invitations/${invitation.id}/accept`)).status));
+
+      expect(statuses.sort()).toEqual([200, 400]);
+      expect(await prisma.projectMember.count({ where: { projectId: ids.projectC, userId: joiner.id } })).toBe(1);
+      expect((await prisma.projectInvitation.findUnique({ where: { id: invitation.id } }))?.status).toBe('ACCEPTED');
+      const told = await prisma.notification.findMany({ where: { type: 'member.joined', projectId: ids.projectC }, select: { userId: true } });
+      expect(told.map((n) => n.userId).sort()).toEqual([users.owner.id, users.admin.id].sort());
+    });
+
+    it('cancels an invitation together with the notification that offered it', async () => {
+      const invited = await as(users.owner.token, 'POST', `/projects/${ids.projectC}/members`, { email: invitee.email });
+      const { data } = (await invited.json()) as { data: { id: string } };
+      const offered = { type: 'project.invited', userId: invitee.id };
+      expect(invited.status).toBe(201);
+      expect(await prisma.notification.count({ where: offered })).toBe(1);
+
+      expect((await as(users.owner.token, 'DELETE', `/projects/${ids.projectC}/invitations/${data.id}`)).status).toBe(200);
+
+      expect(await prisma.projectInvitation.findUnique({ where: { id: data.id } })).toBeNull();
+      expect(await prisma.notification.count({ where: offered })).toBe(0);
+    });
+
+    it('leaves alone an invitation answered while it was being cancelled', async () => {
+      const answered = await prisma.projectInvitation.create({
+        data: {
+          token: `${TAG}-respondida`, projectId: ids.projectC, email: `${TAG}-respondida@example.test`,
+          status: 'ACCEPTED', expiresAt: new Date(Date.now() + 60_000),
+        },
+      });
+
+      expect(await invitationRepository.cancel(answered.id)).toBe(false);
+      expect(await prisma.projectInvitation.findUnique({ where: { id: answered.id } })).not.toBeNull();
     });
   });
 

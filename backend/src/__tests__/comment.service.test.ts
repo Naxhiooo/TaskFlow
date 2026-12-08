@@ -3,6 +3,7 @@ import { commentRepository } from '../repositories/comment.repository';
 import { taskRepository } from '../repositories/task.repository';
 import { projectRepository } from '../repositories/project.repository';
 import { userRepository } from '../repositories/user.repository';
+import { activityRepository } from '../repositories/activity.repository';
 import { notificationService } from '../services/notification.service';
 import { realtime } from '../services/realtime.service';
 import { AppError } from '../middlewares/error.middleware';
@@ -12,6 +13,7 @@ jest.mock('../repositories/comment.repository');
 jest.mock('../repositories/task.repository');
 jest.mock('../repositories/project.repository');
 jest.mock('../repositories/user.repository');
+jest.mock('../repositories/activity.repository');
 jest.mock('../services/notification.service');
 jest.mock('../services/realtime.service');
 
@@ -66,6 +68,23 @@ describe('commentService.create', () => {
     await commentService.create('task-1', AUTHOR, 'Looks good!', 'proj-1');
 
     expect(realtime.tasksChanged).toHaveBeenCalledWith('proj-1', ['task-1']);
+  });
+
+  it('logs the comment in the task\'s history, with the start of its text', async () => {
+    await commentService.create('task-1', AUTHOR, 'Looks good!', 'proj-1');
+
+    expect(activityRepository.create).toHaveBeenCalledWith({
+      action: 'comment.created', projectId: 'proj-1', userId: AUTHOR,
+      entityId: 'task-1', entityType: 'task',
+      metadata: { title: 'Fix auth bug', commentId: COMMENT_ID, excerpt: 'Looks good!' },
+    });
+  });
+
+  it('keeps the comment when its entry and notices fail afterwards', async () => {
+    (activityRepository.create as jest.Mock).mockRejectedValueOnce(new Error('Mongo down'));
+    (userRepository.findById as jest.Mock).mockRejectedValueOnce(new Error('connection lost'));
+
+    await expect(commentService.create('task-1', AUTHOR, 'Hola', 'proj-1')).resolves.toBe(mockComment);
   });
 
   it('notifies task creator and assignees (excluding author)', async () => {
