@@ -84,3 +84,30 @@ describe('emails with names chosen by users', () => {
     expect(text).toContain('/auth/verify-email?token=token456');
   });
 });
+
+describe('the notice that someone tried to register an address that has an account', () => {
+  it('tells the owner how to sign in with a password, or to choose a new one', async () => {
+    await emailService.sendAccountExistsEmail('ana@test.dev', '<b>Ana</b>', { signsInWith: 'password' });
+
+    const { html, text } = lastMail();
+    expect(text).toContain('/auth/login');
+    expect(text).toContain('/auth/forgot-password');
+    expect(text).not.toContain('/projects/join');
+    expect(html).toContain('&lt;b&gt;Ana&lt;/b&gt;');
+    expect(html).not.toContain('<b>Ana</b>');
+  });
+
+  it('names the provider of an account without a password, and offers no new password', async () => {
+    await emailService.sendAccountExistsEmail('ana@test.dev', 'Ana', { signsInWith: 'GOOGLE' });
+
+    const { text } = lastMail();
+    expect(text).toContain('Tu cuenta entra con Google');
+    expect(text).not.toContain('/auth/forgot-password');
+  });
+
+  it('links the invitation that brought them, to accept it once signed in', async () => {
+    await emailService.sendAccountExistsEmail('ana@test.dev', 'Ana', { signsInWith: 'password', invitationToken: 'inv/tok' });
+
+    expect(lastMail().text).toContain('/projects/join?token=inv%2Ftok');
+  });
+});

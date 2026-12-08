@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { AuthProvider } from '@prisma/client';
 import { env } from '../config/env.config';
 
 const transporter = nodemailer.createTransport({
@@ -163,6 +164,65 @@ export const emailService = {
           <p style="color: #888; font-size: 13px;">
             El enlace expira en 24 horas. Si no creaste esta cuenta, ignora este correo.
           </p>
+          <hr style="border: none; border-top: 1px solid #eee; margin: 24px 0;" />
+          <p style="color: #aaa; font-size: 12px;">TaskFlow — Gestión de proyectos</p>
+        </div>
+      `,
+    });
+  },
+
+  /**
+   * Someone tried to register an address that already has an account. The registration answered as it always does,
+   * so as not to reveal which addresses have one: the owner learns it here, with how to sign in. With
+   * `invitationToken` (they came from an invitation to this address), also the link to accept it once signed in.
+   */
+  sendAccountExistsEmail: async (
+    to: string, rawName: string,
+    { signsInWith, invitationToken }: { signsInWith: 'password' | AuthProvider; invitationToken?: string },
+  ): Promise<void> => {
+    const name      = oneLine(rawName);
+    const loginUrl  = `${env.cors.frontendUrl}/auth/login`;
+    const forgotUrl = `${env.cors.frontendUrl}/auth/forgot-password`;
+    const joinUrl   = invitationToken ? `${env.cors.frontendUrl}/projects/join?token=${encodeURIComponent(invitationToken)}` : null;
+    const provider  = ({ GOOGLE: 'Google', GITHUB: 'GitHub' } as Record<string, string>)[signsInWith] ?? 'Google o GitHub';
+    const button = (url: string, label: string) => `
+          <a href="${escapeHtml(url)}"
+             style="display:inline-block; margin: 8px 0; padding: 12px 28px;
+                    background: #6c63ff; color: #fff; border-radius: 8px;
+                    text-decoration: none; font-weight: 600;">
+            ${label}
+          </a>`;
+
+    await transporter.sendMail({
+      from:    env.smtp.from,
+      to,
+      subject: 'Ya tienes una cuenta en TaskFlow',
+      text: [
+        `Hola, ${name}:`,
+        '',
+        'Alguien, quizá tú, intentó crear una cuenta de TaskFlow con este correo, pero ya tienes una.',
+        '',
+        ...(signsInWith === 'password'
+          ? [`Inicia sesión con tu contraseña: ${loginUrl}`, `Si no la recuerdas, elige una nueva: ${forgotUrl}`]
+          : [`Tu cuenta entra con ${provider}: usa ese botón en ${loginUrl}`]),
+        ...(joinUrl ? ['', `Después de iniciar sesión, acepta la invitación que te enviaron: ${joinUrl}`] : []),
+        '',
+        'Si no fuiste tú, ignora este correo: tu cuenta no cambió.',
+      ].join('\n'),
+      html: `
+        <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; color: #1a1a2e;">
+          <h2 style="color: #6c63ff;">Hola, ${escapeHtml(name)}</h2>
+          <p>Alguien, quizá tú, intentó crear una cuenta de TaskFlow con este correo, pero ya tienes una.</p>
+          ${signsInWith === 'password'
+            ? `${button(loginUrl, 'Iniciar sesión')}
+          <p style="color: #888; font-size: 13px;">
+            Si no recuerdas tu contraseña, <a href="${escapeHtml(forgotUrl)}" style="color: #6c63ff;">elige una nueva</a>.
+          </p>`
+            : `<p>Tu cuenta entra con ${escapeHtml(provider)}: usa ese botón en la página para iniciar sesión.</p>
+          ${button(loginUrl, 'Iniciar sesión')}`}
+          ${joinUrl ? `<p>Después de iniciar sesión, acepta la invitación que te enviaron:</p>
+          ${button(joinUrl, 'Ver la invitación')}` : ''}
+          <p style="color: #888; font-size: 13px;">Si no fuiste tú, ignora este correo: tu cuenta no cambió.</p>
           <hr style="border: none; border-top: 1px solid #eee; margin: 24px 0;" />
           <p style="color: #aaa; font-size: 12px;">TaskFlow — Gestión de proyectos</p>
         </div>

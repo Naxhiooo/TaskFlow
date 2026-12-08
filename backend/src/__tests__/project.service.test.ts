@@ -1,4 +1,4 @@
-import { Role } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import { projectService } from '../services/project.service';
 import { projectRepository } from '../repositories/project.repository';
 import { activityRepository } from '../repositories/activity.repository';
@@ -110,6 +110,18 @@ describe('projectService.inviteMember', () => {
 
     await projectService.inviteMember(PROJECT, OWNER_ID, { email: invitee.email, role: Role.ADMIN });
     expect(invitationRepository.create).toHaveBeenCalledWith(PROJECT, invitee.email, Role.ADMIN);
+  });
+
+  it('answers like an invitation already pending when another one was created at the same moment', async () => {
+    // The partial unique index on pending invitations rejects the second insert.
+    (invitationRepository.create as jest.Mock).mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('Unique constraint failed', { code: 'P2002', clientVersion: '5.22.0' }),
+    );
+
+    await expect(projectService.inviteMember(PROJECT, ADMIN_ID, { email: invitee.email }))
+      .rejects.toThrow(new AppError('Ya hay una invitación pendiente para este correo.', 409));
+    expect(emailService.sendInvitationEmail).not.toHaveBeenCalled();
+    expect(notificationService.send).not.toHaveBeenCalled();
   });
 
   it('invites as MEMBER by default and does not return the token', async () => {

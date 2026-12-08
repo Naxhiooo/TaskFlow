@@ -16,7 +16,7 @@
 
 import 'dotenv/config';
 import crypto from 'crypto';
-import bcrypt from 'bcryptjs';
+import { hashPassword } from '../utils/hash.utils';
 import { Prisma, PrismaClient, TaskStatus, TaskPriority, Role } from '@prisma/client';
 
 const prisma = new PrismaClient();
@@ -27,7 +27,6 @@ const DEMO_PASSWORD = process.env.SEED_PASSWORD?.trim() || crypto.randomBytes(9)
 function slug(name: string) {
   return name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '') + '-' + Math.random().toString(36).slice(2, 6);
 }
-async function hash(pw: string) { return bcrypt.hash(pw, 10); }
 
 type TaskInput = {
   title: string;
@@ -90,7 +89,7 @@ async function main() {
   console.log('  ✓ Datos demo anteriores borrados');
 
   // ── 2. Usuarios ───────────────────────────────────────────────────────────
-  const pw = await hash(DEMO_PASSWORD);
+  const pw = await hashPassword(DEMO_PASSWORD);
   const u = (name: string, email: string) =>
     prisma.user.create({ data: { name, email, passwordHash: pw, emailVerified: true, provider: 'LOCAL' } });
 

@@ -1,4 +1,4 @@
-import { Role } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import { projectRepository } from '../repositories/project.repository';
 import { userRepository } from '../repositories/user.repository';
 import { invitationRepository } from '../repositories/invitation.repository';
@@ -20,6 +20,21 @@ import { ICreateProjectDto, IUpdateProjectDto, IInviteMemberDto } from '../inter
 const grantedRole = (role: Role): Role => (role === Role.OWNER ? Role.MEMBER : role);
 
 const ROLE_NAMES: Record<Role, string> = { OWNER: 'dueño', ADMIN: 'administrador', MEMBER: 'miembro' };
+
+const PENDING_INVITATION = 'Ya hay una invitación pendiente para este correo.';
+
+/**
+ * Two invitations sent at the same moment both pass the check for a pending one: the database keeps only one pending
+ * invitation per project and address (a partial unique index), and the other one gets the answer of that check.
+ */
+const createInvitation = async (projectId: string, email: string, role: Role) => {
+  try {
+    return await invitationRepository.create(projectId, email, role);
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw new AppError(PENDING_INVITATION, 409);
+    throw err;
+  }
+};
 
 /**
  * The invitation stands without the email (someone with an account also sees it in their notifications, and an
@@ -152,14 +167,14 @@ export const projectService = {
     }
 
     const pendingInvite = await invitationRepository.findActiveByProjectAndEmail(projectId, dto.email);
-    if (pendingInvite) throw new AppError('Ya hay una invitación pendiente para este correo.', 409);
+    if (pendingInvite) throw new AppError(PENDING_INVITATION, 409);
     // An expired invitation no longer blocks: the new one replaces it.
     await invitationRepository.deleteExpired(projectId, dto.email);
 
     const project  = await projectRepository.findById(projectId);
     const inviter  = await userRepository.findById(inviterId);
 
-    const invitation = await invitationRepository.create(projectId, dto.email, role);
+    const invitation = await createInvitation(projectId, dto.email, role);
 
     const hasAccount = !!user?.emailVerified;
     if (hasAccount) {

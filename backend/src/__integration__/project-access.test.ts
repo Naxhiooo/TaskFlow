@@ -9,6 +9,7 @@ import app from '../app';
 import { prisma } from '../config/database.config';
 import { signAccessToken } from '../utils/jwt.utils';
 import { emailService } from '../services/email.service';
+import { hashPassword } from '../utils/hash.utils';
 import { purgeArchived } from '../jobs/purge-archived.job';
 import { sendDueReminders } from '../jobs/due-reminders.job';
 
@@ -29,6 +30,7 @@ jest.mock('../services/email.service', () => ({
     sendInvitationEmail:    jest.fn().mockResolvedValue(undefined),
     sendVerificationEmail:  jest.fn().mockResolvedValue(undefined),
     sendPasswordResetEmail: jest.fn().mockResolvedValue(undefined),
+    sendAccountExistsEmail: jest.fn().mockResolvedValue(undefined),
     sendDueDigest:          jest.fn().mockResolvedValue(undefined),
   },
 }));
@@ -345,6 +347,60 @@ runs('project access, end to end', () => {
       expect(await prisma.projectMember.findUnique({ where: { projectId_userId: { projectId: ids.projectD, userId: user!.id } } }))
         .toMatchObject({ role: 'MEMBER' });
       expect((await prisma.projectInvitation.findFirst({ where: { email: NEWCOMER } }))?.status).toBe('ACCEPTED');
+    });
+  });
+
+  describe('two invitations to one address at the same moment', () => {
+    it('the database keeps one pending invitation per project and address, and a new one once it is answered', async () => {
+      const email = `${TAG}-indice@example.test`;
+      const data = (token: string) => ({ token, projectId: ids.projectA, email, expiresAt: new Date(Date.now() + 60_000) });
+      const first = await prisma.projectInvitation.create({ data: data(`${TAG}-t1`) });
+
+      await expect(prisma.projectInvitation.create({ data: data(`${TAG}-t2`) })).rejects.toMatchObject({ code: 'P2002' });
+      await prisma.projectInvitation.update({ where: { id: first.id }, data: { status: 'DECLINED' } });
+      await expect(prisma.projectInvitation.create({ data: data(`${TAG}-t3`) })).resolves.toMatchObject({ status: 'PENDING' });
+    });
+
+    it('creates only one through the API: the others answer that one is already pending', async () => {
+      const email = `${TAG}-doble@example.test`;
+      const statuses = await Promise.all([1, 2, 3].map(() => call('owner', 'POST', '/projects/:projectA/members', { email })));
+
+      expect(statuses.sort()).toEqual([201, 409, 409]);
+      expect(await prisma.projectInvitation.count({ where: { projectId: ids.projectA, email, status: 'PENDING' } })).toBe(1);
+    });
+  });
+
+  describe('an address that already has an account', () => {
+    const post = async (route: string, body: unknown) => {
+      const res = await fetch(`${base}/api/v1${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      return { status: res.status, body: (await res.json()) as unknown };
+    };
+
+    it('registering answers exactly as for a new address, and its owner is told by email', async () => {
+      const fresh = await post('/auth/register', { name: 'ZZ nueva', email: `${TAG}-nueva@example.test`, password: 'Propia-1234' });
+      const taken = await post('/auth/register', { name: 'ZZ otra', email: users.outsider.email, password: 'Propia-1234' });
+
+      expect(fresh.status).toBe(201);
+      expect(taken).toEqual(fresh);
+      expect(emailService.sendAccountExistsEmail).toHaveBeenCalledWith(users.outsider.email, 'ZZ outsider', expect.anything());
+      expect(await prisma.user.findUnique({ where: { email: users.outsider.email } })).toMatchObject({ name: 'ZZ outsider', passwordHash: null });
+    });
+
+    it('signing in answers the same to a wrong password, an unknown address and an account without a password', async () => {
+      const passwordHash = await hashPassword('Propia-1234');
+      const verified = `${TAG}-clave@example.test`;
+      const pending = `${TAG}-pendiente@example.test`;
+      await prisma.user.create({ data: { name: 'ZZ clave', email: verified, passwordHash, emailVerified: true } });
+      await prisma.user.create({ data: { name: 'ZZ pendiente', email: pending, passwordHash } });
+
+      const wrong = await post('/auth/login', { email: verified, password: 'Otra-clave-1' });
+      expect(wrong.status).toBe(401);
+      expect(await post('/auth/login', { email: `${TAG}-nadie-aqui@example.test`, password: 'Otra-clave-1' })).toEqual(wrong);
+      expect(await post('/auth/login', { email: users.outsider.email, password: 'Otra-clave-1' })).toEqual(wrong);
+      // An account never verified says so only to who knows its password.
+      expect(await post('/auth/login', { email: pending, password: 'Otra-clave-1' })).toEqual(wrong);
+      expect((await post('/auth/login', { email: pending, password: 'Propia-1234' })).status).toBe(403);
+      expect((await post('/auth/login', { email: verified, password: 'Propia-1234' })).status).toBe(200);
     });
   });
 

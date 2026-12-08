@@ -5,7 +5,7 @@ import { verificationRepository } from '../repositories/verification.repository'
 import { emailService } from './email.service';
 import { projectService } from './project.service';
 import { invitationRepository } from '../repositories/invitation.repository';
-import { hashPassword, comparePassword } from '../utils/hash.utils';
+import { hashPassword, comparePassword, verifyPassword } from '../utils/hash.utils';
 import {
   signAccessToken, signRefreshToken, verifyRefreshToken, sessionIdOf,
   signPasswordResetToken, readPasswordResetToken, passwordResetMatches,
@@ -22,11 +22,26 @@ const ACCESS_EXPIRES_DAYS = 7;
 // so the address cannot be flooded with TaskFlow emails.
 const REREGISTER_COOLDOWN_MS = 2 * 60 * 1000;
 
-// When the last password reset email went to each account, so that one address cannot be flooded with those
-// either. In memory: a restart or another instance forgets it, and the limit per IP still applies.
+// When the last password reset email went to each account, and the last notice that someone tried to register its
+// address again, so that one address cannot be flooded with those either. In memory: a restart or another instance
+// forgets them, and the limit per IP still applies.
 const lastResetEmail = new Map<string, number>();
+const lastAccountNotice = new Map<string, number>();
 
-// The recovery forms answer the same whether or not the address has an account, so they do not reveal which do.
+/** Whether this account may get one more of these emails now (and if so, counts it): one per REREGISTER_COOLDOWN_MS. */
+const claimEmailSlot = (sent: Map<string, number>, userId: string): boolean => {
+  const now = Date.now();
+  for (const [id, at] of sent) if (now - at >= REREGISTER_COOLDOWN_MS) sent.delete(id);
+  if (sent.has(userId)) return false;
+  sent.set(userId, now);
+  return true;
+};
+
+// Registering, signing in and the recovery forms answer the same whether or not the address has an account, and
+// whatever kind of account it is, so they do not reveal which addresses have one.
+const REGISTER_MESSAGE = 'Te enviamos un correo de verificación. Revisa tu bandeja de entrada.';
+const REGISTER_TOO_SOON = 'Ya enviamos un enlace a este correo hace un momento. Espera un par de minutos antes de volver a registrarte.';
+const INVALID_CREDENTIALS = 'Correo o contraseña incorrectos. Si creaste tu cuenta con Google o GitHub, entra con ese botón.';
 const RESEND_MESSAGE = 'Si hay una cuenta pendiente de verificar con ese correo, te enviamos un enlace nuevo. Revisa tu bandeja de entrada.';
 const FORGOT_MESSAGE = 'Si hay una cuenta con ese correo, te enviamos un enlace para elegir una contraseña nueva. Revisa tu bandeja de entrada.';
 
@@ -61,10 +76,27 @@ const openInvitationFor = async (token: string | undefined, email: string) => {
   return open ? invitation : null;
 };
 
+/**
+ * Someone registered an address that already has a verified account. The answer is the one a new registration gets,
+ * and so is its cost (the password is hashed anyway); the owner gets an email saying how to sign in instead. At most
+ * one every couple of minutes: until then it answers, as soon, as registering again too soon does.
+ */
+const answerExistingAccount = async (user: User, dto: IRegisterDto): Promise<{ message: string }> => {
+  if (!claimEmailSlot(lastAccountNotice, user.id)) throw new AppError(REGISTER_TOO_SOON, 429);
+  await hashPassword(dto.password);
+
+  const invitation = await openInvitationFor(dto.invitationToken, user.email);
+  await emailService.sendAccountExistsEmail(user.email, user.name, {
+    signsInWith:     user.passwordHash ? 'password' : user.provider,
+    invitationToken: invitation?.token,
+  });
+  return { message: REGISTER_MESSAGE };
+};
+
 export const authService = {
   register: async (dto: IRegisterDto): Promise<{ message: string }> => {
     const existing = await userRepository.findByEmail(dto.email);
-    if (existing?.emailVerified) throw new AppError('Email already in use', 409);
+    if (existing?.emailVerified) return answerExistingAccount(existing, dto);
 
     // An account that was never verified does not block the address: whoever registers again replaces
     // its name and password, and the links sent before stop working. Otherwise anyone could register
@@ -72,7 +104,7 @@ export const authService = {
     if (existing) {
       const latest = await verificationRepository.findLatestByUserId(existing.id);
       if (latest && Date.now() - latest.createdAt.getTime() < REREGISTER_COOLDOWN_MS) {
-        throw new AppError('Ya enviamos un enlace a este correo hace un momento. Espera un par de minutos antes de volver a registrarte.', 429);
+        throw new AppError(REGISTER_TOO_SOON, 429);
       }
     }
 
@@ -81,7 +113,8 @@ export const authService = {
     let userId: string;
     if (existing) {
       const { count } = await userRepository.replacePendingRegistration(existing.id, { name: dto.name, passwordHash });
-      if (!count) throw new AppError('Email already in use', 409);
+      // Verified while this password was being hashed: it answers like any registration, and changes nothing.
+      if (!count) return { message: REGISTER_MESSAGE };
       userId = existing.id;
     } else {
       userId = (await userRepository.create({ ...dto, passwordHash })).id;
@@ -94,19 +127,18 @@ export const authService = {
     const invitation = await openInvitationFor(dto.invitationToken, dto.email);
     await emailService.sendVerificationEmail(dto.email, dto.name, verification.token, invitation?.token);
 
-    return { message: 'Te enviamos un correo de verificación. Revisa tu bandeja de entrada.' };
+    return { message: REGISTER_MESSAGE };
   },
 
   login: async (dto: ILoginDto): Promise<IAuthResponse> => {
     const user = await userRepository.findByEmail(dto.email);
-    if (!user) throw new AppError('Invalid credentials', 401);
 
-    if (!user.passwordHash) throw new AppError('Esta cuenta usa inicio de sesión social. Entra con Google o GitHub.', 401);
+    // The password is checked first, with the same cost when there is no account or it has no password: without
+    // it, the answer says nothing about the address. Only who knows the password learns the account is unverified.
+    const valid = await verifyPassword(dto.password, user?.passwordHash);
+    if (!user || !valid) throw new AppError(INVALID_CREDENTIALS, 401);
 
     if (!user.emailVerified) throw new AppError('Debes verificar tu correo antes de iniciar sesión. Revisa tu bandeja de entrada.', 403);
-
-    const valid = await comparePassword(dto.password, user.passwordHash);
-    if (!valid) throw new AppError('Invalid credentials', 401);
 
     const tokens = buildTokens(user.id, user.email);
     await userRepository.saveRefreshToken(user.id, tokens.refreshToken, getRefreshExpiry());
@@ -199,12 +231,7 @@ export const authService = {
   /** Emails a link to choose a new password: at most one per account every couple of minutes. */
   forgotPassword: async (email: string): Promise<{ message: string }> => {
     const user = await userRepository.findByEmailAnyCase(email);
-    if (!user) return { message: FORGOT_MESSAGE };
-
-    const now = Date.now();
-    for (const [id, sentAt] of lastResetEmail) if (now - sentAt >= REREGISTER_COOLDOWN_MS) lastResetEmail.delete(id);
-    if (lastResetEmail.has(user.id)) return { message: FORGOT_MESSAGE };
-    lastResetEmail.set(user.id, now);
+    if (!user || !claimEmailSlot(lastResetEmail, user.id)) return { message: FORGOT_MESSAGE };
 
     const token = signPasswordResetToken(user.id, user.passwordHash);
     await emailService.sendPasswordResetEmail(user.email, user.name, token)

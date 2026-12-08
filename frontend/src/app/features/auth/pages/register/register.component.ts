@@ -101,14 +101,11 @@ export class RegisterComponent implements OnInit {
       },
       error: (err: HttpErrorResponse) => {
         this.loading.set(false);
+        // An address that already has an account is not an error: the API answers as for a new one, and emails its
+        // owner how to sign in.
         const { message, fieldErrors } = parseApiError(err);
-
-        if (err.status === 409) {
-          this.fieldErrors.set({ email: 'Este correo ya está registrado.' });
-        } else {
-          this.globalError.set(message);
-          this.fieldErrors.set(fieldErrors);
-        }
+        this.globalError.set(message);
+        this.fieldErrors.set(fieldErrors);
 
         this.hasError.set(true);
         setTimeout(() => this.hasError.set(false), 600);
