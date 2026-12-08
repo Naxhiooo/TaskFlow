@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ProjectService } from '../../../projects/services/project.service';
 import { AuthService } from '../../../auth/services/auth.service';
@@ -10,6 +10,7 @@ import { MyTasksComponent } from '../../components/my-tasks/my-tasks.component';
   selector: 'app-dashboard',
   standalone: true,
   imports: [RouterLink, DateFormatPipe, LoadErrorComponent, MyTasksComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './dashboard.component.html',
 })
 export class DashboardComponent implements OnInit {

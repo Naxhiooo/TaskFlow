@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { StorageService } from '../../../../core/services/storage.service';
 import { SessionService } from '../../../../core/services/session.service';
@@ -13,6 +13,7 @@ const ERROR_MESSAGES: Record<string, string> = {
 @Component({
   selector: 'app-callback',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="auth-wrapper">
       <div class="auth-brand">

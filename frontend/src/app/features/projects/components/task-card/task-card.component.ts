@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, EventEmitter, Input, Output, ChangeDetectionStrategy } from '@angular/core';
 import { CdkMenu, CdkMenuItem, CdkMenuTrigger } from '@angular/cdk/menu';
 import { ITask, TaskStatus } from '../../../../shared/interfaces/task.interface';
 import { PriorityLabelPipe } from '../../../../shared/pipes/priority-label.pipe';
@@ -16,6 +16,7 @@ export type TaskMove = { status: TaskStatus } | { offset: -1 | 1 };
   selector: 'app-task-card',
   standalone: true,
   imports: [PriorityLabelPipe, StatusLabelPipe, DateFormatPipe, InitialsPipe, TruncatePipe, TextOnPipe, CdkMenuTrigger, CdkMenu, CdkMenuItem],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './task-card.component.html',
 })
 export class TaskCardComponent {

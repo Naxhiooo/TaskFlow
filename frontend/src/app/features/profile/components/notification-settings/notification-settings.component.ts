@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, signal } from '@angular/core';
+import { Component, OnInit, computed, signal, ChangeDetectionStrategy } from '@angular/core';
 import { ProfileService } from '../../services/profile.service';
 import { ProjectService } from '../../../projects/services/project.service';
 import { ConfigurableNotificationType, INotificationPreferences } from '../../../../shared/interfaces/notification.interface';
@@ -18,6 +18,7 @@ const LABELS: Record<ConfigurableNotificationType, { title: string; hint: string
 @Component({
   selector: 'app-notification-settings',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './notification-settings.component.html',
 })
 export class NotificationSettingsComponent implements OnInit {

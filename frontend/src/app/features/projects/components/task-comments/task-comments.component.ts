@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, OnDestroy, signal, computed, ViewChild, ElementRef } from '@angular/core';
+import { Component, Input, OnInit, OnDestroy, signal, computed, ViewChild, ElementRef, ChangeDetectionStrategy } from '@angular/core';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { SlicePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -21,6 +21,7 @@ import { mentionAt, mentionedIn, membersMatching } from '../../utils/mentions';
   selector: 'app-task-comments',
   standalone: true,
   imports: [ReactiveFormsModule, SlicePipe, DateFormatPipe, InitialsPipe, LinkifyPipe, LoadErrorComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './task-comments.component.html',
 })
 export class TaskCommentsComponent implements OnInit, OnDestroy {

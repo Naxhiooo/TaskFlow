@@ -15,7 +15,7 @@
             @if (preview() || user()?.avatarUrl) {
               <img class="profile-avatar-img" [src]="preview() ?? user()!.avatarUrl!" alt="avatar" />
             } @else {
-              <div class="profile-avatar-placeholder">{{ user()?.name | initials }}</div>
+              <div class="profile-avatar-placeholder">{{ $safeNavigationMigration(user()?.name) | initials }}</div>
             }
             <label class="profile-avatar-edit" title="Cambiar foto">
               📷

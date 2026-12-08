@@ -1,4 +1,4 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { Component, OnInit, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -16,6 +16,7 @@ import { IArchivedProject } from '../../../../shared/interfaces/project.interfac
   selector: 'app-project-list',
   standalone: true,
   imports: [RouterLink, ReactiveFormsModule, DateFormatPipe, LoadErrorComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './project-list.component.html',
 })
 export class ProjectListComponent implements OnInit {

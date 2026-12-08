@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, Injector, NgZone, Output, ViewChild, ElementRef, OnDestroy, afterNextRender, computed, inject, model } from '@angular/core';
+import { Component, EventEmitter, Input, Injector, NgZone, Output, ViewChild, ElementRef, OnDestroy, afterNextRender, computed, inject, model, ChangeDetectionStrategy } from '@angular/core';
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { CdkDragDrop, CdkDragMove, DragDropModule } from '@angular/cdk/drag-drop';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -41,6 +41,7 @@ const placeInColumn = (column: ITask[], shown: ITask[], index: number): number =
   selector: 'app-kanban-board',
   standalone: true,
   imports: [DragDropModule, TaskCardComponent, KanbanFiltersComponent, StatusLabelPipe, LoadErrorComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './kanban-board.component.html',
 })
 export class KanbanBoardComponent implements OnDestroy {

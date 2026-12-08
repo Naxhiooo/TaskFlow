@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import type { ConfirmOptions } from '../../services/confirm-dialog.service';
 
@@ -6,6 +6,7 @@ import type { ConfirmOptions } from '../../services/confirm-dialog.service';
 @Component({
   selector: 'app-confirm-dialog',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './confirm-dialog.component.html',
 })
 export class ConfirmDialogComponent {
