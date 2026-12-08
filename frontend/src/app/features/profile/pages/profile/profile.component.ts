@@ -2,6 +2,8 @@ import { Component, signal, computed } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../../auth/services/auth.service';
 import { ProfileService } from '../../services/profile.service';
+import { ConfirmDialogService } from '../../../../shared/services/confirm-dialog.service';
+import { SessionService } from '../../../../core/services/session.service';
 import { InitialsPipe } from '../../../../shared/pipes/initials.pipe';
 import { NotificationSettingsComponent } from '../../components/notification-settings/notification-settings.component';
 
@@ -26,6 +28,12 @@ export class ProfileComponent {
   savingPassword  = signal(false);
   passwordMsg     = signal<{ text: string; ok: boolean } | null>(null);
 
+  // ── Delete account ───────────────────────────────────
+  /** The password or, for an account without one (Google, GitHub), the address: what the API asks to confirm. */
+  deleteConfirmation = signal('');
+  deleting           = signal(false);
+  deleteError        = signal('');
+
   readonly user    = computed(() => this.auth.currentUser());
   // Not the provider: a local account linked to Google or GitHub keeps its password and can change it.
   readonly hasPassword = computed(() => !!this.user()?.hasPassword);
@@ -40,6 +48,8 @@ export class ProfileComponent {
   constructor(
     public  auth:    AuthService,
     private profile: ProfileService,
+    private confirm: ConfirmDialogService,
+    private session: SessionService,
   ) {
     this.name.set(this.auth.currentUser()?.name ?? '');
   }
@@ -95,6 +105,34 @@ export class ProfileComponent {
       error: (err) => {
         this.savingPassword.set(false);
         this.passwordMsg.set({ text: err?.error?.message ?? 'Error al cambiar contraseña.', ok: false });
+      },
+    });
+  }
+
+  /**
+   * Deletes the account after a last yes, and leaves the app: the session ends and the login page says the account
+   * is gone. Refused while the user owns a project (the API names them), shown here.
+   */
+  async deleteAccount(): Promise<void> {
+    const typed = this.deleteConfirmation();
+    if (!typed.trim() || this.deleting()) return;
+    this.deleteError.set('');
+
+    const confirmed = await this.confirm.confirm({
+      title:        'Eliminar tu cuenta',
+      message:      'Tu cuenta se borrará para siempre y no podrás recuperarla. Tus tareas y comentarios quedarán en sus proyectos como «Usuario eliminado».',
+      confirmLabel: 'Eliminar mi cuenta',
+    });
+    if (!confirmed) return;
+
+    this.deleting.set(true);
+    // A password is sent as typed; an address without the spaces around it.
+    const confirmation = this.hasPassword() ? { password: typed } : { email: typed.trim() };
+    this.profile.deleteAccount(confirmation).subscribe({
+      next: () => this.session.end('deleted'),
+      error: (err) => {
+        this.deleting.set(false);
+        this.deleteError.set(err?.error?.message ?? 'No se pudo eliminar la cuenta.');
       },
     });
   }

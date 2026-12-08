@@ -27,6 +27,11 @@ export class ProfileService {
     return this.http.patch<IApiResponse<null>>(`${this.url}/password`, { currentPassword, newPassword });
   }
 
+  /** Deletes the account: confirmed with the password or, for an account without one, with its address. */
+  deleteAccount(confirmation: { password: string } | { email: string }) {
+    return this.http.delete<IApiResponse<null>>(this.url, { body: confirmation });
+  }
+
   getNotificationPreferences() {
     return this.http.get<IApiResponse<INotificationPreferences>>(`${this.url}/notification-preferences`);
   }

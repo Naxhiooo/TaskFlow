@@ -105,6 +105,17 @@ export const projectRepository = {
     return rows.map((r) => r.userId);
   },
 
+  /** The projects among `projectIds` with a member called `name`. */
+  projectIdsWithMemberNamed: async (projectIds: string[], name: string): Promise<string[]> => {
+    if (!projectIds.length) return [];
+    const rows = await prisma.projectMember.findMany({
+      where:    { projectId: { in: projectIds }, user: { name } },
+      select:   { projectId: true },
+      distinct: ['projectId'],
+    });
+    return rows.map((r) => r.projectId);
+  },
+
   updateMemberRole: (projectId: string, userId: string, role: Role) =>
     prisma.projectMember.update({
       where: { projectId_userId: { projectId, userId } },

@@ -51,7 +51,10 @@ jest.mock('../controllers/auth.controller', () => {
 jest.mock('../controllers/user.controller', () => {
   const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
   return {
-    userController: { getMe: ok(), updateMe: ok(), changePassword: ok(), getNotificationPreferences: ok(), updateNotificationPreferences: ok() },
+    userController: {
+      getMe: ok(), updateMe: ok(), changePassword: ok(), getNotificationPreferences: ok(), updateNotificationPreferences: ok(),
+      deleteMe: ok(),
+    },
   };
 });
 jest.mock('../controllers/project.controller', () => {
@@ -266,6 +269,22 @@ describe('user routes', () => {
 
     expect(res.status).toBe(422);
     expect(userController.changePassword).not.toHaveBeenCalled();
+  });
+
+  it.each([[{ password: 'clave', userId: 'otro' }], [{ password: 123 }], [{ email: ['ana@test.dev'] }], [{ password: 'x'.repeat(201) }]])(
+    'DELETE /users/me refuses %j',
+    async (body) => {
+      const res = await json('DELETE', '/users/me', body);
+
+      expect(res.status).toBe(422);
+      expect(userController.deleteMe).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([[{ password: 'mi clave' }], [{ email: 'ana@test.dev' }]])('DELETE /users/me passes %j on to be checked', async (body) => {
+    const res = await json('DELETE', '/users/me', body);
+
+    expect(res.status).toBe(200);
   });
 });
 

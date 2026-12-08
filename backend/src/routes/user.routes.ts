@@ -4,7 +4,7 @@ import { userController } from '../controllers/user.controller';
 import { authenticate } from '../middlewares/auth.middleware';
 import { NO_CONTROL_CHARS, allowOnlyFields, validateRequest } from '../middlewares/validation.middleware';
 import { CONFIGURABLE_TYPES } from '../services/notification-preference.service';
-import { passwordRateLimit } from '../middlewares/rate-limit.middleware';
+import { accountDeletionRateLimit, passwordRateLimit } from '../middlewares/rate-limit.middleware';
 import { avatarUpload } from '../config/upload.config';
 
 const router = Router();
@@ -54,6 +54,21 @@ router.patch(
   ],
   validateRequest,
   userController.changePassword,
+);
+
+// Deleting the account, confirmed with the password or, for an account without one, with its address.
+router.delete(
+  '/me',
+  accountDeletionRateLimit,
+  [
+    allowOnlyFields('password', 'email'),
+    body('password').optional().isString().withMessage('password must be text').bail()
+      .isLength({ max: 200 }).withMessage('password is too long'),
+    body('email').optional().isString().withMessage('email must be text').bail()
+      .isLength({ max: 254 }).withMessage('email is too long'),
+  ],
+  validateRequest,
+  userController.deleteMe,
 );
 
 export default router;

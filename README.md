@@ -285,7 +285,9 @@ Base URL: `http://localhost:3000/api/v1`
 | Activity CSV | GET | `/projects/:id/activity/export` |
 | Stats | GET | `/projects/:id/stats` |
 | Notifications | GET / PATCH | `/notifications`, `/notifications/:id/read`, `/notifications/read-all` |
-| User | PATCH / POST | `/users/me`, `/users/me/password`, `/users/me/avatar` |
+| User | GET / PATCH / DELETE | `/users/me` (PATCH takes the avatar too; DELETE deletes the account) |
+| Password | PATCH | `/users/me/password` |
+| Notification settings | GET / PUT | `/users/me/notification-preferences` |
 
 ---
 

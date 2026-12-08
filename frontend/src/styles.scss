@@ -540,6 +540,9 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
 .form-input--readonly { opacity: .5; cursor: not-allowed; }
 .form-hint { font-size: 12px; color: var(--color-text-muted); margin-top: 4px; display: block; }
 .form-hint--error { color: var(--color-danger-text); }
+.profile-section--danger { border-color: var(--color-danger); }
+.profile-section--danger .profile-section-title { color: var(--color-danger-text); }
+.profile-delete-text { font-size: 13px; line-height: 1.6; color: var(--color-text-muted); margin: 0; }
 .profile-feedback { font-size: 13px; color: var(--color-danger-text); margin: 0; }
 .profile-feedback--ok { color: #10b981; }
 .profile-actions { display: flex; justify-content: flex-end; }

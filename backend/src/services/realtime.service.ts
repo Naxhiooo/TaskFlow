@@ -52,4 +52,9 @@ export const realtime = {
   removeFromProject: (projectId: string, userId: string): void => {
     getIo()?.in(`user:${userId}`).socketsLeave(room(projectId));
   },
+
+  /** A deleted account: its open connections close, and with them every room they were in. */
+  disconnectUser: (userId: string): void => {
+    getIo()?.in(`user:${userId}`).disconnectSockets(true);
+  },
 };

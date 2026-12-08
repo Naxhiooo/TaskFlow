@@ -43,4 +43,12 @@ export const userController = {
       sendSuccess(res, null, result.message);
     } catch (err) { next(err); }
   },
+
+  deleteMe: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { password, email } = req.body ?? {};
+      const result = await userService.deleteMe(req.auth!.sub, { password, email });
+      sendSuccess(res, null, result.message);
+    } catch (err) { next(err); }
+  },
 };

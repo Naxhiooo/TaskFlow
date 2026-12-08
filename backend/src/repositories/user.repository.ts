@@ -1,6 +1,7 @@
 import { AuthProvider } from '@prisma/client';
 import { prisma } from '../config/database.config';
 import { ICreateUserDto } from '../interfaces/user.interface';
+import { DELETED_USER_NAME, deletedAccountEmail } from '../utils/deleted-account.utils';
 
 // What the API may show about a user: never the password hash or the provider's user ID. The hash is
 // read only to tell whether the account has a password (hasPassword), and it does not leave this file.
@@ -80,6 +81,53 @@ export const userRepository = {
 
   deleteAllRefreshTokens: (userId: string) =>
     prisma.refreshToken.deleteMany({ where: { userId } }),
+
+  /**
+   * Deletes an account but keeps its row, anonymized, as the author of its tasks and comments: its memberships,
+   * assignments, notifications, settings, reminders and sessions go, and so do the invitations still pending for its
+   * address. While the user owns a project that is not deleted, changes nothing and answers the projects' names.
+   * The user's memberships are locked first: an ownership handed to them at that moment either lands before, and is
+   * seen here, or finds them gone.
+   */
+  deleteAccount: (id: string, email: string) =>
+    prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM project_members WHERE user_id = ${id} FOR UPDATE`;
+      const memberships = await tx.projectMember.findMany({
+        where:  { userId: id },
+        select: { projectId: true, role: true, project: { select: { name: true, archivedAt: true } } },
+      });
+      const owned = memberships.filter((m) => m.role === 'OWNER' && !m.project.archivedAt).map((m) => m.project.name);
+      if (owned.length) return { owned, projectIds: [] as string[], assigned: [] as Array<{ projectId: string; taskId: string }> };
+
+      const assigned = await tx.taskAssignee.findMany({
+        where:  { userId: id },
+        select: { taskId: true, task: { select: { projectId: true } } },
+      });
+      await tx.taskAssignee.deleteMany({ where: { userId: id } });
+      await tx.projectMember.deleteMany({ where: { userId: id } });
+      await tx.projectInvitation.updateMany({
+        where: { email: { equals: email, mode: 'insensitive' }, status: 'PENDING' },
+        data:  { status: 'DECLINED' },
+      });
+      await tx.notification.deleteMany({ where: { userId: id } });
+      await tx.notificationPreference.deleteMany({ where: { userId: id } });
+      await tx.taskReminder.deleteMany({ where: { userId: id } });
+      await tx.emailVerification.deleteMany({ where: { userId: id } });
+      await tx.refreshToken.deleteMany({ where: { userId: id } });
+      await tx.user.update({
+        where: { id },
+        data:  {
+          name: DELETED_USER_NAME, email: deletedAccountEmail(id), passwordHash: null, avatarUrl: null,
+          provider: AuthProvider.LOCAL, providerId: null, emailVerified: false,
+        },
+      });
+
+      return {
+        owned,
+        projectIds: memberships.map((m) => m.projectId),
+        assigned:   assigned.map((a) => ({ projectId: a.task.projectId, taskId: a.taskId })),
+      };
+    }),
 
   findByProviderId: (provider: AuthProvider, providerId: string) =>
     prisma.user.findFirst({ where: { provider, providerId } }),

@@ -103,3 +103,13 @@ export const passwordRateLimit = rateLimit({
   keyGenerator: rateLimitKey,
   message: { success: false, message: 'Demasiados intentos de cambio de contraseña. Espera unos minutos e inténtalo de nuevo.' },
 });
+
+// Deleting the account also checks the password: per user, with a counter of its own.
+export const accountDeletionRateLimit = rateLimit({
+  windowMs,
+  limit: authMax,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: rateLimitKey,
+  message: { success: false, message: 'Demasiados intentos de eliminar la cuenta. Espera unos minutos e inténtalo de nuevo.' },
+});
