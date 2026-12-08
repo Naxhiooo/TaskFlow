@@ -4,7 +4,7 @@ import { reminderRepository } from '../repositories/reminder.repository';
 import { notificationService } from '../services/notification.service';
 import { notificationPreferenceService } from '../services/notification-preference.service';
 import { emailService } from '../services/email.service';
-import { logger } from '../utils/logger.utils';
+import { emailQueue } from '../services/email-queue.service';
 
 jest.mock('../config/env.config', () => ({ env: { jobs: { enabled: true, timeZone: 'America/Santiago', hour: 8 } } }));
 jest.mock('../repositories/task.repository');
@@ -15,6 +15,10 @@ jest.mock('../services/notification-preference.service', () => ({
   notificationPreferenceService: { load: jest.fn() },
 }));
 jest.mock('../services/email.service', () => ({ emailService: { sendDueDigest: jest.fn() } }));
+// Starts each email at once and keeps a failure to itself, as the queue does (its own tests cover the retries).
+jest.mock('../services/email-queue.service', () => ({
+  emailQueue: { add: jest.fn((_what: string, send: () => unknown) => { Promise.resolve(send()).catch(() => undefined); }) },
+}));
 jest.mock('../utils/logger.utils', () => ({ logger: { info: jest.fn(), error: jest.fn() } }));
 
 // 9 a.m. on December 4 in Santiago (UTC-3).
@@ -87,11 +91,17 @@ describe('sendDueReminders', () => {
     expect((reminderRepository.claim as jest.Mock).mock.calls.map((c) => c[0])).toEqual(['t1', 't1']);
   });
 
-  it('logs an email that failed, and still sends the others', async () => {
+  it('hands each email to the queue, after the account emails, and does not wait for them', async () => {
     (taskRepository.findDueForReminders as jest.Mock).mockResolvedValue([task('t1', '2026-12-04', ['ana', 'beto'])]);
-    (emailService.sendDueDigest as jest.Mock).mockRejectedValueOnce(new Error('SMTP down'));
+    (emailService.sendDueDigest as jest.Mock)
+      .mockRejectedValueOnce(new Error('SMTP down'))
+      .mockReturnValueOnce(new Promise(() => undefined));
 
-    expect(await sendDueReminders(NOW)).toEqual({ reminders: 2, emails: 1 });
-    expect(logger.error).toHaveBeenCalledWith('Due-date digest email failed', { error: 'SMTP down' });
+    expect(await sendDueReminders(NOW)).toEqual({ reminders: 2, emails: 2 });
+    expect((emailQueue.add as jest.Mock).mock.calls.map(([what, , options]) => [what, options])).toEqual([
+      ['Due-date digest', { bulk: true }],
+      ['Due-date digest', { bulk: true }],
+    ]);
+    expect((emailService.sendDueDigest as jest.Mock).mock.calls.map((c) => c[0])).toEqual(['ana@test.dev', 'beto@test.dev']);
   });
 });

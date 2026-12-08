@@ -2,6 +2,7 @@ import { authService } from '../services/auth.service';
 import { userRepository } from '../repositories/user.repository';
 import { verificationRepository } from '../repositories/verification.repository';
 import { emailService } from '../services/email.service';
+import { emailQueue } from '../services/email-queue.service';
 import { hashPassword } from '../utils/hash.utils';
 import { passwordResetMatches, readPasswordResetToken, signPasswordResetToken } from '../utils/jwt.utils';
 import { AppError } from '../middlewares/error.middleware';
@@ -10,6 +11,10 @@ import { AppError } from '../middlewares/error.middleware';
 jest.mock('../repositories/user.repository');
 jest.mock('../repositories/verification.repository');
 jest.mock('../services/email.service');
+// Starts each email at once and keeps a failure to itself, as the queue does (its own tests cover the retries).
+jest.mock('../services/email-queue.service', () => ({
+  emailQueue: { add: jest.fn((_what: string, send: () => unknown) => { Promise.resolve(send()).catch(() => undefined); }) },
+}));
 jest.mock('../utils/hash.utils');
 jest.mock('../utils/jwt.utils', () => ({
   signPasswordResetToken: jest.fn(() => 'reset-token'),
@@ -42,6 +47,7 @@ describe('authService.resendVerification', () => {
     await expect(authService.resendVerification('ana@test.dev')).resolves.toEqual(RESENT);
 
     expect(verificationRepository.deleteByUserId).toHaveBeenCalledWith('user-1');
+    expect(emailQueue.add).toHaveBeenCalledWith('Verification', expect.any(Function));
     expect(emailService.sendVerificationEmail).toHaveBeenCalledWith('ana@test.dev', 'Ana', 'enlace-nuevo');
   });
 
@@ -85,6 +91,8 @@ describe('authService.forgotPassword', () => {
     await expect(authService.forgotPassword('beto@test.dev')).resolves.toEqual(SENT);
 
     expect(signPasswordResetToken).toHaveBeenCalledWith('user-forgot', 'hash-actual');
+    expect(emailQueue.add).toHaveBeenCalledTimes(1);
+    expect(emailQueue.add).toHaveBeenCalledWith('Password reset', expect.any(Function));
     expect(emailService.sendPasswordResetEmail).toHaveBeenCalledTimes(1);
     expect(emailService.sendPasswordResetEmail).toHaveBeenCalledWith('beto@test.dev', 'Ana', 'reset-token');
   });

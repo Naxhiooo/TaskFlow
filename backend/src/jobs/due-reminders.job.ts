@@ -4,6 +4,7 @@ import { ReminderKind, reminderRepository } from '../repositories/reminder.repos
 import { notificationService } from '../services/notification.service';
 import { IPreferences, allows, notificationPreferenceService } from '../services/notification-preference.service';
 import { IDueDigestItem, emailService } from '../services/email.service';
+import { emailQueue } from '../services/email-queue.service';
 import { addDays, dayIn, dayOf, dueDateFromDay } from '../utils/date.utils';
 import { logger } from '../utils/logger.utils';
 import { DailyJob } from './scheduler';
@@ -22,7 +23,8 @@ const shortDay = (day: string): string =>
  * Each morning, for every open task assigned to someone that is due today, or fell due in the last
  * OVERDUE_WINDOW_DAYS days: a notification in each assignee's bell, and one email per person listing their tasks.
  * Both follow the person's settings. Each reminder is claimed first in task_reminders, whose unique key keeps a
- * second run (or a second API instance) from repeating it. Today is the day in JOBS_TIME_ZONE.
+ * second run (or a second API instance) from repeating it. Today is the day in JOBS_TIME_ZONE. The emails go through
+ * the email queue, after the account emails, and are tried again if they fail; `emails` counts those queued.
  */
 export const sendDueReminders = async (now: Date): Promise<{ reminders: number; emails: number }> => {
   const today = dayIn(now, env.jobs.timeZone);
@@ -62,18 +64,12 @@ export const sendDueReminders = async (now: Date): Promise<{ reminders: number; 
     }
   }
 
-  let emails = 0;
   for (const digest of digests.values()) {
-    try {
-      await emailService.sendDueDigest(digest.email, digest.name, digest.items);
-      emails++;
-    } catch (err) {
-      // The reminders are already in the bell; the email is not tried again.
-      logger.error('Due-date digest email failed', { error: err instanceof Error ? err.message : String(err) });
-    }
+    emailQueue.add('Due-date digest', () => emailService.sendDueDigest(digest.email, digest.name, digest.items), { bulk: true });
   }
+  const emails = digests.size;
 
-  if (reminders) logger.info(`Due-date reminders: ${reminders} sent, ${emails} emails`);
+  if (reminders) logger.info(`Due-date reminders: ${reminders} sent, ${emails} emails queued`);
   return { reminders, emails };
 };
 

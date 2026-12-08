@@ -2,6 +2,7 @@ import { authService, OAUTH_UNVERIFIED_EMAIL } from '../services/auth.service';
 import { userRepository } from '../repositories/user.repository';
 import { verificationRepository } from '../repositories/verification.repository';
 import { emailService } from '../services/email.service';
+import { emailQueue } from '../services/email-queue.service';
 import { projectService } from '../services/project.service';
 import { invitationRepository } from '../repositories/invitation.repository';
 import { comparePassword, hashPassword, verifyPassword } from '../utils/hash.utils';
@@ -12,6 +13,10 @@ import { AppError } from '../middlewares/error.middleware';
 jest.mock('../repositories/user.repository');
 jest.mock('../repositories/verification.repository');
 jest.mock('../services/email.service');
+// Starts each email at once and keeps a failure to itself, as the queue does (its own tests cover the retries).
+jest.mock('../services/email-queue.service', () => ({
+  emailQueue: { add: jest.fn((_what: string, send: () => unknown) => { Promise.resolve(send()).catch(() => undefined); }) },
+}));
 jest.mock('../services/project.service');
 jest.mock('../repositories/invitation.repository');
 jest.mock('../utils/hash.utils');
@@ -57,6 +62,7 @@ describe('authService.register', () => {
     expect(result.message).toMatch(/verificación/i);
     // As costly as a real registration.
     expect(hashPassword).toHaveBeenCalledWith('Propia1234');
+    expect(emailQueue.add).toHaveBeenCalledWith('Account exists notice', expect.any(Function));
     expect(emailService.sendAccountExistsEmail).toHaveBeenCalledWith(user.email, user.name, { signsInWith: 'password', invitationToken: undefined });
     expect(userRepository.create).not.toHaveBeenCalled();
     expect(emailService.sendVerificationEmail).not.toHaveBeenCalled();
@@ -101,8 +107,23 @@ describe('authService.register', () => {
     const result = await authService.register({ name: 'Alex Demo', email: 'demo@taskflow.dev', password: 'Demo1234!' });
 
     expect(userRepository.create).toHaveBeenCalledTimes(1);
+    expect(emailQueue.add).toHaveBeenCalledWith('Verification', expect.any(Function));
     expect(emailService.sendVerificationEmail).toHaveBeenCalledWith('demo@taskflow.dev', 'Alex Demo', 'verify-token', undefined);
     expect(result.message).toMatch(/verificación/i);
+  });
+
+  it('answers without waiting for the verification email, nor failing with it', async () => {
+    (userRepository.findByEmail as jest.Mock).mockResolvedValue(null);
+    (userRepository.create as jest.Mock).mockResolvedValue(mockUser);
+    (verificationRepository.create as jest.Mock).mockResolvedValue({ token: 'verify-token' });
+    const register = () => authService.register({ name: 'Alex Demo', email: 'demo@taskflow.dev', password: 'Demo1234!' });
+
+    // An SMTP server that never answers…
+    (emailService.sendVerificationEmail as jest.Mock).mockReturnValueOnce(new Promise(() => undefined));
+    await expect(register()).resolves.toEqual({ message: expect.stringMatching(/verificación/i) });
+    // …and one that refuses the email.
+    (emailService.sendVerificationEmail as jest.Mock).mockRejectedValueOnce(new Error('SMTP caído'));
+    await expect(register()).resolves.toEqual({ message: expect.stringMatching(/verificación/i) });
   });
 });
 

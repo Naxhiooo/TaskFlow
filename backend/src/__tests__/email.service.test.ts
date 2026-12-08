@@ -1,17 +1,49 @@
 import nodemailer from 'nodemailer';
-import { emailService, escapeHtml } from '../services/email.service';
+import { emailService, escapeHtml, transportOptions } from '../services/email.service';
+import { logger } from '../utils/logger.utils';
 
 // ── Mocks ──────────────────────────────────────────────────────────────
 jest.mock('nodemailer', () => {
   const sendMail = jest.fn().mockResolvedValue({});
-  const transport = { sendMail, verify: jest.fn().mockResolvedValue(true) };
-  return { __esModule: true, default: { createTransport: () => transport, __sendMail: sendMail } };
+  const verify = jest.fn().mockResolvedValue(true);
+  const transport = { sendMail, verify };
+  return { __esModule: true, default: { createTransport: () => transport, __sendMail: sendMail, __verify: verify } };
 });
+jest.mock('../utils/logger.utils', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }));
 
-const sendMail = (nodemailer as unknown as { __sendMail: jest.Mock }).__sendMail;
+const { __sendMail: sendMail, __verify: verify } = nodemailer as unknown as { __sendMail: jest.Mock; __verify: jest.Mock };
 const lastMail = () => sendMail.mock.calls[sendMail.mock.calls.length - 1][0] as { html: string; text: string };
 
 // ── Tests ──────────────────────────────────────────────────────────────
+describe('the SMTP connection', () => {
+  const mailpit = { host: '127.0.0.1', port: 1025, user: '', pass: '', from: 'TaskFlow <no-reply@taskflow.test>' };
+
+  it('signs in only with a user, and gives up on a server that does not answer within seconds', () => {
+    expect(transportOptions(mailpit)).toEqual({
+      host: '127.0.0.1', port: 1025, secure: false, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 30_000,
+    });
+    expect(transportOptions({ ...mailpit, host: 'smtp.ejemplo.dev', port: 465, user: 'cuenta', pass: 'clave' }))
+      .toMatchObject({ secure: true, auth: { user: 'cuenta', pass: 'clave' } });
+  });
+
+  it('is checked once, when asked (at startup), and logs whether the server is ready', async () => {
+    await expect(emailService.checkConnection()).resolves.toBe(true);
+    expect(logger.info).toHaveBeenCalledWith(expect.stringMatching(/^✅ SMTP server ready/));
+
+    verify.mockRejectedValueOnce(new Error('Invalid login'));
+    await expect(emailService.checkConnection()).resolves.toBe(false);
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/is not ready: emails will fail until it is$/), { error: 'Invalid login' });
+  });
+
+  it('is not checked again before each email', async () => {
+    await emailService.sendVerificationEmail('nueva@test.dev', 'Nueva', 'token456');
+    await emailService.sendPasswordResetEmail('nueva@test.dev', 'Nueva', 'reset-token');
+
+    expect(sendMail).toHaveBeenCalledTimes(2);
+    expect(verify).not.toHaveBeenCalled();
+  });
+});
+
 describe('escapeHtml', () => {
   it('escapes the characters that can open markup or leave an attribute', () => {
     expect(escapeHtml(`<a href="x" title='y'>&`)).toBe('&lt;a href=&quot;x&quot; title=&#39;y&#39;&gt;&amp;');

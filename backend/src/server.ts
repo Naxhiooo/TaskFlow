@@ -4,6 +4,8 @@ import app from './app';
 import { env, validateEnv } from './config/env.config';
 import { connectPostgres, disconnectPostgres } from './config/database.config';
 import { connectMongo, disconnectMongo } from './config/mongo.config';
+import { emailService } from './services/email.service';
+import { emailQueue } from './services/email-queue.service';
 import { logger } from './utils/logger.utils';
 import {
   ServerToClientEvents,
@@ -56,6 +58,8 @@ const bootstrap = async (): Promise<void> => {
     httpServer.listen(env.port, () => {
       logger.info(`🚀 TaskFlow API running on port ${env.port}`);
     });
+    // Once, without holding the start: an SMTP server that does not answer, or refuses the credentials, shows in the log.
+    void emailService.checkConnection();
 
     if (env.jobs.enabled) stopJobs = startScheduler([purgeArchivedJob, dueRemindersJob]);
   } catch (err) {
@@ -66,6 +70,8 @@ const bootstrap = async (): Promise<void> => {
 
 // ── Graceful shutdown ────────────────────────────────
 const SHUTDOWN_TIMEOUT_MS = 5000;
+// How long, of those, the emails already queued get to go out.
+const EMAIL_SETTLE_MS = 2000;
 let shuttingDown = false;
 
 const shutdown = async (exitCode = 0): Promise<void> => {
@@ -80,6 +86,9 @@ const shutdown = async (exitCode = 0): Promise<void> => {
   try {
     // Disconnects the sockets and stops the HTTP server from taking new requests.
     await new Promise<void>((resolve) => io.close(() => resolve()));
+    // No request is left to queue more: the emails already queued go out first, if they can in time.
+    const unsent = await emailQueue.settle(EMAIL_SETTLE_MS);
+    if (unsent.length) logger.warn(`Shutting down with ${unsent.length} emails not sent: ${unsent.join(', ')}`);
     await disconnectPostgres();
     await disconnectMongo();
   } catch (err) {

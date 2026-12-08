@@ -3,6 +3,7 @@ import { User } from '@prisma/client';
 import { userRepository } from '../repositories/user.repository';
 import { verificationRepository } from '../repositories/verification.repository';
 import { emailService } from './email.service';
+import { emailQueue } from './email-queue.service';
 import { projectService } from './project.service';
 import { invitationRepository } from '../repositories/invitation.repository';
 import { hashPassword, comparePassword, verifyPassword } from '../utils/hash.utils';
@@ -10,7 +11,6 @@ import {
   signAccessToken, signRefreshToken, verifyRefreshToken, sessionIdOf,
   signPasswordResetToken, readPasswordResetToken, passwordResetMatches,
 } from '../utils/jwt.utils';
-import { logger } from '../utils/logger.utils';
 import { getIo } from '../config/io.config';
 import { AppError } from '../middlewares/error.middleware';
 import { IRegisterDto, IUserPublic } from '../interfaces/user.interface';
@@ -86,10 +86,10 @@ const answerExistingAccount = async (user: User, dto: IRegisterDto): Promise<{ m
   await hashPassword(dto.password);
 
   const invitation = await openInvitationFor(dto.invitationToken, user.email);
-  await emailService.sendAccountExistsEmail(user.email, user.name, {
+  emailQueue.add('Account exists notice', () => emailService.sendAccountExistsEmail(user.email, user.name, {
     signsInWith:     user.passwordHash ? 'password' : user.provider,
     invitationToken: invitation?.token,
-  });
+  }));
   return { message: REGISTER_MESSAGE };
 };
 
@@ -125,7 +125,10 @@ export const authService = {
     // An invitation to this address rides along in the verification link (an invitation to another address
     // is ignored, and the answer does not say so). Verifying still takes the link and the password.
     const invitation = await openInvitationFor(dto.invitationToken, dto.email);
-    await emailService.sendVerificationEmail(dto.email, dto.name, verification.token, invitation?.token);
+    // Through the queue, like every account email: the answer does not wait for the SMTP server, nor fails with it
+    // (an email that fails is tried again). Nor can the time of an SMTP round trip tell a new account from an
+    // existing one: neither answer waits for its email.
+    emailQueue.add('Verification', () => emailService.sendVerificationEmail(dto.email, dto.name, verification.token, invitation?.token));
 
     return { message: REGISTER_MESSAGE };
   },
@@ -222,9 +225,8 @@ export const authService = {
 
     await verificationRepository.deleteByUserId(user.id);
     const verification = await verificationRepository.create(user.id);
-    // A failure is logged, not answered: the answer would reveal that the address has an account.
-    await emailService.sendVerificationEmail(user.email, user.name, verification.token)
-      .catch((err: Error) => logger.error('Could not send the verification email again', { error: err.message }));
+    // A failure is retried and logged by the queue, never answered: the answer would reveal that the address has an account.
+    emailQueue.add('Verification', () => emailService.sendVerificationEmail(user.email, user.name, verification.token));
     return { message: RESEND_MESSAGE };
   },
 
@@ -234,8 +236,7 @@ export const authService = {
     if (!user || !claimEmailSlot(lastResetEmail, user.id)) return { message: FORGOT_MESSAGE };
 
     const token = signPasswordResetToken(user.id, user.passwordHash);
-    await emailService.sendPasswordResetEmail(user.email, user.name, token)
-      .catch((err: Error) => logger.error('Could not send the password reset email', { error: err.message }));
+    emailQueue.add('Password reset', () => emailService.sendPasswordResetEmail(user.email, user.name, token));
     return { message: FORGOT_MESSAGE };
   },
 

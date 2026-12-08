@@ -40,7 +40,9 @@ const createInvitation = async (projectId: string, email: string, role: Role) =>
 /**
  * The invitation stands without the email (someone with an account also sees it in their notifications, and an
  * ADMIN can send it again): a failed send is reported, and does not fail the request. Someone without an
- * account (or with one never verified) gets a link to create one instead of a link to join.
+ * account (or with one never verified) gets a link to create one instead of a link to join. Unlike the account
+ * emails, it goes out during the request and not through the email queue: the answer tells the inviter whether it
+ * went out (emailSent), and sending it again answers whether it did this time.
  */
 const sendInvitationEmail = async (
   email: string, inviterName: string, projectName: string, token: string, hasAccount: boolean,

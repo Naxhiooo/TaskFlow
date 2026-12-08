@@ -20,7 +20,7 @@ const num = (key: string, fallback: number): number => {
 
 /**
  * The daily jobs run when JOBS_ENABLED says so, and by default only in production: elsewhere the reminders would
- * email whoever is in the database (the demo users of the seed, for one) through the real SMTP server.
+ * email whoever is in the database (the demo users of the seed, for one) through whatever SMTP server is set.
  */
 const jobsEnabled = (): boolean => {
   const value = (process.env.JOBS_ENABLED ?? '').trim().toLowerCase();
@@ -117,6 +117,9 @@ export const env = {
 // secrets at all.
 const EXAMPLE_MARKERS = ['replace_with_', 'change_me_in_production', 'your_gmail'];
 const isExample = (value: string): boolean => EXAMPLE_MARKERS.some((marker) => value.includes(marker));
+
+/** Addresses of this same machine. */
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '::1', '[::1]'];
 
 // What jsonwebtoken accepts as expiresIn: seconds, or the format of the `ms` package (15m, 7d, 2 days…).
 const DURATION = /^\d+(\.\d+)?\s*(ms|msecs?|milliseconds?|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|weeks?|y|yrs?|years?)?$/i;
@@ -234,7 +237,8 @@ export const validateEnv = (source: NodeJS.ProcessEnv = process.env): EnvCheck =
     (production ? errors : warnings).push(
       `${list(exampleSmtp)} ${one ? 'has the example value' : 'have the example values'} from .env.example: no email would be sent.`,
     );
-  } else if (!get('SMTP_USER') || !get('SMTP_PASS')) {
+  } else if ((!get('SMTP_USER') || !get('SMTP_PASS')) && !LOCAL_HOSTS.includes(get('SMTP_HOST').toLowerCase())) {
+    // A server on this machine (Mailpit in development, a local relay) takes mail without signing in.
     warnings.push('SMTP_USER or SMTP_PASS is empty: verification and invitation emails will fail unless the SMTP server needs no sign-in.');
   }
 
