@@ -278,6 +278,8 @@ Base URL: `http://localhost:3000/api/v1`
 | Invitations | POST | `/projects/invitations/accept`, `/invitations/decline` |
 | Tasks | GET / POST | `/projects/:id/tasks` |
 | Task | GET / PUT / DELETE | `/projects/:id/tasks/:taskId` |
+| Several tasks | PATCH / DELETE | `/projects/:id/tasks/bulk` (`taskIds`, up to 500, plus `status`, `priority`, `assign` or `unassign`; all of them or none) |
+| Restore | POST | `/projects/:id/tasks/:taskId/restore`, `/projects/:id/tasks/bulk/restore` |
 | Comments | GET / POST / PATCH / DELETE | `/projects/:id/tasks/:taskId/comments` |
 | Labels | GET / POST / PATCH / DELETE | `/projects/:id/labels` |
 | Label ↔ Task | POST / DELETE | `/projects/:id/labels/:labelId/tasks/:taskId` |

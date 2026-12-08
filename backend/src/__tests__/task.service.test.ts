@@ -497,3 +497,204 @@ describe('taskService.restore', () => {
     expect(realtime.taskCreated).not.toHaveBeenCalled();
   });
 });
+
+// ── Several tasks at once (the list's selection) ──────────────────────
+const beto = { userId: MEMBER_2, user: { name: 'Beto' } };
+const before = (id: string, title: string, patch: Record<string, unknown> = {}) =>
+  ({ id, title, status: 'TODO', priority: 'LOW', updatedAt: new Date(), assignees: [], ...patch });
+const after = (task: ReturnType<typeof before>, patch: Record<string, unknown> = {}) => ({ ...mockTask, ...task, ...patch });
+const entries = () => (activityRepository.createMany as jest.Mock).mock.calls.flatMap((c) => c[0]);
+
+describe('taskService.bulkUpdate', () => {
+  const A = before('task-a', 'Login');
+  const B = before('task-b', 'Registro', { status: 'DONE', assignees: [beto] });
+  const C = before('task-c', 'Pagos');
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    withMembers(CREATOR, MEMBER_2, MEMBER_3);
+    (userRepository.findById as jest.Mock).mockResolvedValue(mockActor);
+  });
+
+  it('changes the tasks in one call, each one once, and sends the boards what changed', async () => {
+    (taskRepository.bulkUpdate as jest.Mock).mockResolvedValue({
+      before: [A, B],
+      tasks: [after(A, { status: 'DONE', position: 3 })],
+      reordered: [{ id: 'task-a', position: 3 }, { id: 'task-z', position: 0 }],
+    });
+
+    const tasks = await taskService.bulkUpdate('proj-1', CREATOR, { taskIds: ['task-a', 'task-b', 'task-a'], status: 'DONE' as never });
+
+    expect(taskRepository.bulkUpdate).toHaveBeenCalledWith(['task-a', 'task-b'], 'proj-1', expect.objectContaining({ status: 'DONE' }));
+    expect(tasks.map((task) => task.id)).toEqual(['task-a']);
+    expect(realtime.taskUpdated).toHaveBeenCalledTimes(1);
+    expect(realtime.taskUpdated).toHaveBeenCalledWith('proj-1', expect.objectContaining({ id: 'task-a', status: 'DONE' }));
+    // The moved task goes whole; of the others, only the place.
+    expect(realtime.tasksReordered).toHaveBeenCalledWith('proj-1', [{ id: 'task-z', position: 0 }]);
+  });
+
+  it('logs each task that changed as a change to it alone would, all in one write', async () => {
+    (taskRepository.bulkUpdate as jest.Mock).mockResolvedValue({
+      before: [A, B],
+      tasks: [after(A, { status: 'DONE', priority: 'HIGH' }), after(B, { priority: 'HIGH' })],
+      reordered: [],
+    });
+
+    await taskService.bulkUpdate('proj-1', CREATOR, { taskIds: ['task-a', 'task-b'], status: 'DONE' as never, priority: 'HIGH' as never });
+
+    expect(activityRepository.createMany).toHaveBeenCalledTimes(1);
+    expect(entries()).toEqual([
+      expect.objectContaining({
+        action: 'task.status_changed', entityId: 'task-a', userId: CREATOR,
+        metadata: { title: 'Login', changes: { status: { from: 'TODO', to: 'DONE' }, priority: { from: 'LOW', to: 'HIGH' } } },
+      }),
+      expect.objectContaining({
+        action: 'task.updated', entityId: 'task-b',
+        metadata: { title: 'Registro', changes: { priority: { from: 'LOW', to: 'HIGH' } } },
+      }),
+    ]);
+    expect(activityRepository.create).not.toHaveBeenCalled();
+  });
+
+  it('assigns a member: logs it by name, and sends them one notice for all the tasks', async () => {
+    (taskRepository.bulkUpdate as jest.Mock).mockResolvedValue({
+      before: [A, B, C],
+      tasks: [after(A, { assignees: [beto] }), after(C, { assignees: [beto] })],
+      reordered: [],
+    });
+
+    await taskService.bulkUpdate('proj-1', CREATOR, { taskIds: ['task-a', 'task-b', 'task-c'], assign: MEMBER_2 });
+
+    expect(entries()).toEqual([
+      expect.objectContaining({ action: 'task.assigned', entityId: 'task-a', metadata: { title: 'Login', added: ['Beto'], removed: [] } }),
+      expect.objectContaining({ action: 'task.assigned', entityId: 'task-c', metadata: { title: 'Pagos', added: ['Beto'], removed: [] } }),
+    ]);
+    expect(notificationService.send).toHaveBeenCalledTimes(1);
+    expect(notificationService.send).toHaveBeenCalledWith({
+      userId: MEMBER_2, type: 'task.assigned', projectId: 'proj-1',
+      title: 'Te asignaron 2 tareas',
+      body:  'Alex Demo te asignó "Login" y "Pagos"',
+    });
+  });
+
+  it('names three of the tasks in the notice and counts the rest', async () => {
+    const five = ['Uno', 'Dos', 'Tres', 'Cuatro', 'Cinco'].map((title, i) => before(`task-${i}`, title));
+    (taskRepository.bulkUpdate as jest.Mock).mockResolvedValue({
+      before: five, tasks: five.map((task) => after(task, { assignees: [beto] })), reordered: [],
+    });
+
+    await taskService.bulkUpdate('proj-1', CREATOR, { taskIds: five.map((task) => task.id), assign: MEMBER_2 });
+
+    expect(notificationService.send).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Te asignaron 5 tareas', body: 'Alex Demo te asignó "Uno", "Dos", "Tres" y 2 más',
+    }));
+  });
+
+  it('with a single task assigned, the notice is the usual one and opens that task', async () => {
+    (taskRepository.bulkUpdate as jest.Mock).mockResolvedValue({ before: [A, B], tasks: [after(A, { assignees: [beto] })], reordered: [] });
+
+    await taskService.bulkUpdate('proj-1', CREATOR, { taskIds: ['task-a', 'task-b'], assign: MEMBER_2 });
+
+    expect(notifiedUsers()).toEqual([MEMBER_2]);
+    expect(notificationService.send).toHaveBeenCalledWith(expect.objectContaining({ title: 'Te asignaron una tarea', taskId: 'task-a' }));
+  });
+
+  it('does not notify whoever assigns themselves', async () => {
+    const me = { userId: CREATOR, user: { name: 'Alex Demo' } };
+    (taskRepository.bulkUpdate as jest.Mock).mockResolvedValue({
+      before: [A, C], tasks: [after(A, { assignees: [me] }), after(C, { assignees: [me] })], reordered: [],
+    });
+
+    await taskService.bulkUpdate('proj-1', CREATOR, { taskIds: ['task-a', 'task-c'], assign: CREATOR });
+
+    expect(notificationService.send).not.toHaveBeenCalled();
+    expect(entries()).toHaveLength(2);
+  });
+
+  it('takes a member off the tasks that have them: logs it, and notifies nobody', async () => {
+    (taskRepository.bulkUpdate as jest.Mock).mockResolvedValue({ before: [A, B], tasks: [after(B, { assignees: [] })], reordered: [] });
+
+    await taskService.bulkUpdate('proj-1', CREATOR, { taskIds: ['task-a', 'task-b'], unassign: MEMBER_2 });
+
+    expect(taskRepository.bulkUpdate).toHaveBeenCalledWith(['task-a', 'task-b'], 'proj-1', expect.objectContaining({ unassign: MEMBER_2 }));
+    expect(entries()).toEqual([
+      expect.objectContaining({ action: 'task.assigned', entityId: 'task-b', metadata: { title: 'Registro', added: [], removed: ['Beto'] } }),
+    ]);
+    expect(notificationService.send).not.toHaveBeenCalled();
+  });
+
+  it('refuses to assign someone who is not a member of the project, and writes nothing', async () => {
+    await expect(taskService.bulkUpdate('proj-1', CREATOR, { taskIds: ['task-a'], assign: OUTSIDER }))
+      .rejects.toMatchObject({ statusCode: 400, message: 'Esa persona ya no es miembro del proyecto.' });
+    expect(taskRepository.bulkUpdate).not.toHaveBeenCalled();
+  });
+
+  it('answers 404, and sends and logs nothing, when one of the tasks is no longer in the project', async () => {
+    (taskRepository.bulkUpdate as jest.Mock).mockResolvedValue(null);
+
+    await expect(taskService.bulkUpdate('proj-1', CREATOR, { taskIds: ['task-a', 'task-b'], priority: 'HIGH' as never }))
+      .rejects.toMatchObject({ statusCode: 404 });
+    expect(realtime.taskUpdated).not.toHaveBeenCalled();
+    expect(activityRepository.createMany).not.toHaveBeenCalled();
+  });
+
+  it('writes no entry and sends nothing when the tasks already were so', async () => {
+    (taskRepository.bulkUpdate as jest.Mock).mockResolvedValue({ before: [B], tasks: [], reordered: [] });
+
+    const tasks = await taskService.bulkUpdate('proj-1', CREATOR, { taskIds: ['task-b'], status: 'DONE' as never });
+
+    expect(tasks).toEqual([]);
+    expect(realtime.taskUpdated).not.toHaveBeenCalled();
+    expect(activityRepository.createMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('taskService.bulkDelete', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('archives the tasks in one call, takes them off the boards and logs each one', async () => {
+    (taskRepository.archiveMany as jest.Mock).mockResolvedValue([{ id: 'task-a', title: 'Login' }, { id: 'task-b', title: 'Registro' }]);
+
+    await taskService.bulkDelete('proj-1', CREATOR, ['task-a', 'task-b', 'task-b']);
+
+    expect(taskRepository.archiveMany).toHaveBeenCalledWith(['task-a', 'task-b'], 'proj-1');
+    expect((realtime.taskDeleted as jest.Mock).mock.calls).toEqual([['proj-1', 'task-a'], ['proj-1', 'task-b']]);
+    expect(entries()).toEqual([
+      expect.objectContaining({ action: 'task.deleted', entityId: 'task-a', metadata: { title: 'Login' } }),
+      expect.objectContaining({ action: 'task.deleted', entityId: 'task-b', metadata: { title: 'Registro' } }),
+    ]);
+  });
+
+  it('answers 404, and logs nothing, when one of them is no longer there', async () => {
+    (taskRepository.archiveMany as jest.Mock).mockResolvedValue(null);
+
+    await expect(taskService.bulkDelete('proj-1', CREATOR, ['task-a', 'task-b'])).rejects.toMatchObject({ statusCode: 404 });
+    expect(realtime.taskDeleted).not.toHaveBeenCalled();
+    expect(activityRepository.createMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('taskService.bulkRestore', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('brings the tasks back to every open board and logs each one', async () => {
+    const restored = [after(before('task-a', 'Login')), after(before('task-b', 'Registro'))];
+    (taskRepository.restoreMany as jest.Mock).mockResolvedValue(true);
+    (taskRepository.findManyByIds as jest.Mock).mockResolvedValue(restored);
+
+    const tasks = await taskService.bulkRestore('proj-1', CREATOR, ['task-a', 'task-b']);
+
+    expect(taskRepository.restoreMany).toHaveBeenCalledWith(['task-a', 'task-b'], 'proj-1');
+    expect(realtime.taskCreated).toHaveBeenCalledTimes(2);
+    expect(entries().map((entry) => [entry.action, entry.entityId])).toEqual([['task.restored', 'task-a'], ['task.restored', 'task-b']]);
+    expect(tasks).toBe(restored);
+  });
+
+  it('answers 404, and restores none, when one of them is not deleted any more', async () => {
+    (taskRepository.restoreMany as jest.Mock).mockResolvedValue(false);
+
+    await expect(taskService.bulkRestore('proj-1', CREATOR, ['task-a'])).rejects.toMatchObject({ statusCode: 404 });
+    expect(taskRepository.findManyByIds).not.toHaveBeenCalled();
+    expect(realtime.taskCreated).not.toHaveBeenCalled();
+  });
+});

@@ -1,6 +1,6 @@
 import { Prisma, TaskStatus, TaskPriority } from '@prisma/client';
 import { prisma } from '../config/database.config';
-import { ICreateTaskDto, IUpdateTaskDto } from '../interfaces/task.interface';
+import { IBulkTaskChange, ICreateTaskDto, IUpdateTaskDto } from '../interfaces/task.interface';
 import { dueDateFromDay } from '../utils/date.utils';
 
 const userSelect = { id: true, name: true, email: true, avatarUrl: true, createdAt: true };
@@ -62,18 +62,18 @@ const lockColumn = (tx: Db, projectId: string, status: TaskStatus) =>
   tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`taskflow:column:${projectId}:${status}`}))`;
 
 /**
- * Puts the task at `index` of its column ('end': after the last one) and numbers the column 0, 1, 2… in its
- * order, hidden tasks included. Answers the tasks whose position changed, the moved one among them.
+ * Puts the tasks, in this order, at `index` of their column ('end': after the last one) and numbers the column
+ * 0, 1, 2… in its order, hidden tasks included. Answers the tasks whose position changed, the moved ones among them.
  */
-const placeInColumn = async (tx: Db, projectId: string, taskId: string, status: TaskStatus, index: number | 'end'): Promise<IColumnPosition[]> => {
+const placeInColumn = async (tx: Db, projectId: string, taskIds: string[], status: TaskStatus, index: number | 'end'): Promise<IColumnPosition[]> => {
   await lockColumn(tx, projectId, status);
   const others = await tx.task.findMany({
-    where:   { projectId, status, archivedAt: null, id: { not: taskId } },
+    where:   { projectId, status, archivedAt: null, id: { notIn: taskIds } },
     select:  { id: true, position: true },
     orderBy: COLUMN_ORDER,
   });
   const at = index === 'end' ? others.length : Math.min(Math.max(index, 0), others.length);
-  const order = [...others.slice(0, at).map((task) => task.id), taskId, ...others.slice(at).map((task) => task.id)];
+  const order = [...others.slice(0, at).map((task) => task.id), ...taskIds, ...others.slice(at).map((task) => task.id)];
   const before = new Map(others.map((task) => [task.id, task.position]));
   const changed = order.map((id, position) => ({ id, position })).filter(({ id, position }) => before.get(id) !== position);
   // One statement for the column. It leaves updated_at alone: a task that only shifted did not change, and whoever
@@ -84,6 +84,27 @@ const placeInColumn = async (tx: Db, projectId: string, taskId: string, status: 
     WHERE t.id = v.id`;
   return changed;
 };
+
+/**
+ * Locks the tasks of a change to several at once until the commit, in the order of their IDs, so two such changes
+ * wait for each other instead of each holding a part. False unless every one of them is in the project, and deleted
+ * (`archived`) or not.
+ */
+const lockTasks = async (tx: Db, ids: string[], projectId: string, archived: boolean): Promise<boolean> => {
+  const rows = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM tasks
+    WHERE id = ANY(${ids}::text[]) AND project_id = ${projectId}
+      AND ${archived ? Prisma.sql`archived_at IS NOT NULL` : Prisma.sql`archived_at IS NULL`}
+    ORDER BY id
+    FOR UPDATE`;
+  return rows.length === ids.length;
+};
+
+/** What a change to several tasks needs to know of each one as it was: for the log, and to change only what differs. */
+const bulkSelect = {
+  id: true, title: true, status: true, priority: true, updatedAt: true,
+  assignees: { select: { userId: true, user: { select: { name: true } } } },
+} satisfies Prisma.TaskSelect;
 
 // Single tasks are always read and written through their project: an ID that belongs to another project
 // matches nothing.
@@ -232,7 +253,7 @@ export const taskRepository = {
       let reordered: IColumnPosition[] = [];
       if (placeAt !== undefined) {
         const { status } = await tx.task.findFirstOrThrow({ where: { id, projectId }, select: { status: true } });
-        reordered = await placeInColumn(tx, projectId, id, status, placeAt);
+        reordered = await placeInColumn(tx, projectId, [id], status, placeAt);
       }
 
       const task = await tx.task.findFirst({ where: { id, projectId, archivedAt: null }, include: taskInclude });
@@ -246,6 +267,86 @@ export const taskRepository = {
   /** False when there was no deleted task with that ID in the project. */
   restore: async (id: string, projectId: string): Promise<boolean> =>
     (await prisma.task.updateMany({ where: { id, projectId, archivedAt: { not: null } }, data: { archivedAt: null } })).count === 1,
+
+  /**
+   * One change to several tasks, in one transaction: all of them or none (null when one of them is no longer in the
+   * project). Only what differs is written: the tasks whose status changes go to the end of that column, in the
+   * order given. Answers each task as it was (`before`), those that changed as they are now (`tasks`, in the order
+   * given), and the positions that changed in the column they went to.
+   */
+  bulkUpdate: (ids: string[], projectId: string, change: IBulkTaskChange) =>
+    prisma.$transaction(async (tx) => {
+      // The column before the tasks: a single task moved into it holds the column while it numbers the column's
+      // tasks again, so holding one of those tasks while waiting for the column could leave both waiting.
+      if (change.status) await lockColumn(tx, projectId, change.status);
+      if (!(await lockTasks(tx, ids, projectId, false))) return null;
+
+      const before = await tx.task.findMany({ where: { id: { in: ids } }, select: bulkSelect });
+      const byId = new Map(before.map((task) => [task.id, task]));
+      const changed = new Set<string>();
+      const has = (task: (typeof before)[number], userId: string) => task.assignees.some((a) => a.userId === userId);
+
+      let reordered: IColumnPosition[] = [];
+      if (change.status) {
+        const moving = ids.filter((id) => byId.get(id)?.status !== change.status);
+        if (moving.length) {
+          await tx.task.updateMany({ where: { id: { in: moving } }, data: { status: change.status } });
+          reordered = await placeInColumn(tx, projectId, moving, change.status, 'end');
+          moving.forEach((id) => changed.add(id));
+        }
+      }
+      if (change.priority) {
+        const repriced = before.filter((task) => task.priority !== change.priority).map((task) => task.id);
+        if (repriced.length) {
+          await tx.task.updateMany({ where: { id: { in: repriced } }, data: { priority: change.priority } });
+          repriced.forEach((id) => changed.add(id));
+        }
+      }
+      if (change.assign) {
+        const userId = change.assign;
+        const gaining = before.filter((task) => !has(task, userId)).map((task) => task.id);
+        if (gaining.length) {
+          await tx.taskAssignee.createMany({ data: gaining.map((taskId) => ({ taskId, userId })), skipDuplicates: true });
+          gaining.forEach((id) => changed.add(id));
+        }
+      }
+      if (change.unassign) {
+        const userId = change.unassign;
+        const losing = before.filter((task) => has(task, userId)).map((task) => task.id);
+        if (losing.length) {
+          await tx.taskAssignee.deleteMany({ where: { taskId: { in: losing }, userId } });
+          losing.forEach((id) => changed.add(id));
+        }
+      }
+      if (!changed.size) return { before, tasks: [], reordered };
+
+      // A new version for each one that changed, after its last one: whoever is editing one of them gets a 409 on saving.
+      const latest = Math.max(...before.filter((task) => changed.has(task.id)).map((task) => task.updatedAt.getTime()));
+      await tx.task.updateMany({
+        where: { id: { in: [...changed] } },
+        data:  { updatedAt: new Date(Math.max(Date.now(), latest + 1)) },
+      });
+      const after = await withCommentCounts(await tx.task.findMany({ where: { id: { in: [...changed] } }, include: taskInclude }), tx);
+      const order = new Map(ids.map((id, index) => [id, index]));
+      return { before, tasks: after.sort((a, b) => order.get(a.id)! - order.get(b.id)!), reordered };
+    }),
+
+  /** Deletes (archives) several tasks: all of them or none. Null when one of them is not there or already deleted. */
+  archiveMany: (ids: string[], projectId: string) =>
+    prisma.$transaction(async (tx) => {
+      if (!(await lockTasks(tx, ids, projectId, false))) return null;
+      const tasks = await tx.task.findMany({ where: { id: { in: ids } }, select: { id: true, title: true } });
+      await tx.task.updateMany({ where: { id: { in: ids } }, data: { archivedAt: new Date() } });
+      return tasks;
+    }),
+
+  /** Brings several deleted tasks back: all of them or none. False when one of them is not a deleted task of the project. */
+  restoreMany: (ids: string[], projectId: string): Promise<boolean> =>
+    prisma.$transaction(async (tx) => {
+      if (!(await lockTasks(tx, ids, projectId, true))) return false;
+      await tx.task.updateMany({ where: { id: { in: ids } }, data: { archivedAt: null } });
+      return true;
+    }),
 
   archivedIdsBefore: async (cutoff: Date): Promise<string[]> =>
     (await prisma.task.findMany({ where: { archivedAt: { lt: cutoff } }, select: { id: true } })).map((task) => task.id),

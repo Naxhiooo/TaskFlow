@@ -2,6 +2,7 @@ import { Injectable, signal } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { EMPTY, catchError, finalize, map, tap } from 'rxjs';
 import {
+  IBulkTaskChange,
   IMyTask,
   ITask,
   ICreateTaskRequest,
@@ -96,6 +97,34 @@ export class TaskService {
   restore(projectId: string, taskId: string) {
     return this.http.post<IApiResponse<ITask>>(`${this.url(projectId)}/${taskId}/restore`, {}).pipe(
       tap((res) => { if (res.data && projectId === this.boardProject) this.upsert(res.data); })
+    );
+  }
+
+  /**
+   * One change to several tasks at once, all of them or none (the list's selection). Answers the tasks that changed,
+   * already applied to the board; those that already were so are left out.
+   */
+  bulkUpdate(projectId: string, taskIds: string[], change: IBulkTaskChange) {
+    return this.http.patch<IApiResponse<ITask[]>>(`${this.url(projectId)}/bulk`, { taskIds, ...change }).pipe(
+      map((res) => res.data ?? []),
+      tap((tasks) => this.tasks.update((list) => tasks.reduce((board, task) => this.merged(board, task), list))),
+    );
+  }
+
+  /** Deletes (archives) several tasks at once, all of them or none: `bulkRestore` brings them back until the purge. */
+  bulkDelete(projectId: string, taskIds: string[]) {
+    return this.http.delete(`${this.url(projectId)}/bulk`, { body: { taskIds } }).pipe(
+      tap(() => {
+        const gone = new Set(taskIds);
+        this.tasks.update((list) => list.filter((t) => !gone.has(t.id)));
+      }),
+    );
+  }
+
+  bulkRestore(projectId: string, taskIds: string[]) {
+    return this.http.post<IApiResponse<ITask[]>>(`${this.url(projectId)}/bulk/restore`, { taskIds }).pipe(
+      map((res) => res.data ?? []),
+      tap((tasks) => { if (projectId === this.boardProject) tasks.forEach((task) => this.upsert(task)); }),
     );
   }
 

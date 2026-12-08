@@ -17,6 +17,7 @@ import { parseApiError } from '../../../../shared/utils/api-error.utils';
 import { isReportedGlobally } from '../../../../core/interceptors/error.interceptor';
 import { toDateOnly } from '../../../../shared/utils/date-only.utils';
 import { can, canEditTask } from '../../../../shared/utils/permissions';
+import { linksIn } from '../../../../shared/utils/links';
 
 /** The editable fields of a task, normalised so that two drafts are equal when nothing really changed. */
 interface TaskDraft {
@@ -141,6 +142,14 @@ export class TaskModalComponent implements OnInit {
   }
 
   get isEdit(): boolean { return !!this.task; }
+
+  /** The web addresses in the description, each once: the field shows text only, so they are listed under it. */
+  get descriptionLinks(): string[] {
+    const text: string = this.form?.get('description')?.value ?? '';
+    if (text !== this.links.text) this.links = { text, list: linksIn(text) };
+    return this.links.list;
+  }
+  private links: { text: string; list: string[] } = { text: '', list: [] };
 
   /** Renaming, recoloring or deleting a label changes every task that carries it: ADMIN and OWNER. */
   get canManageLabels(): boolean { return can(this.currentUserRole, 'label.manage'); }

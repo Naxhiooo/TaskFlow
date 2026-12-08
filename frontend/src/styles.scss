@@ -566,6 +566,12 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
 .comment-author { font-size: 13px; font-weight: 600; }
 .comment-date { font-size: 11px; color: var(--color-text-muted); }
 .comment-content { font-size: 13px; line-height: 1.5; color: var(--color-text); white-space: pre-wrap; word-break: break-word; }
+/* Web addresses in a comment or a description: underlined, not told apart by their color alone. */
+.text-link { text-decoration: underline; overflow-wrap: anywhere; }
+.text-link:hover { text-decoration-thickness: 2px; }
+.description-links { margin-top: 8px; font-size: 13px; }
+.description-links-title { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--color-text-muted); }
+.description-links ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
 .comment-form { display: flex; gap: 10px; align-items: flex-start; margin-top: 4px; }
 .comment-input-wrapper { flex: 1; display: flex; flex-direction: column; gap: 8px; }
 .comment-input-wrapper textarea { background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius); padding: 10px 12px; color: var(--color-text); resize: none; }
@@ -971,6 +977,22 @@ button.stats-kpi--link:disabled { cursor: default; }
 .task-list-due { white-space: nowrap; }
 .task-list-muted { color: var(--color-text-muted); }
 .task-list-empty { text-align: center; color: var(--color-text-muted); padding: 32px 14px !important; }
+
+/* Several tasks of the list chosen at once, and the bar that changes them all. */
+.task-list-check { width: 36px; padding-right: 0 !important; }
+.task-list-check input { width: 16px; height: 16px; margin: 0; vertical-align: middle; accent-color: var(--color-primary); cursor: pointer; }
+.task-list-check input:disabled { opacity: .35; cursor: not-allowed; }
+.task-list tbody tr.task-list-row--chosen { background: rgba(99, 102, 241, .1); }
+.task-bulk-bar {
+  position: sticky; top: 8px; z-index: 3;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin-bottom: 12px; padding: 8px 12px;
+  background: var(--color-bg-card); border: 1px solid var(--color-primary); border-radius: var(--radius-lg); box-shadow: var(--shadow);
+}
+.task-bulk-bar .btn-sm { align-self: auto; }
+.task-bulk-bar .btn:disabled { opacity: .5; cursor: not-allowed; }
+.task-bulk-count { font-size: 13px; font-weight: 600; margin-right: 4px; }
+.task-bulk-clear { margin-left: auto; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
 /* Dashboard: my tasks */

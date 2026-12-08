@@ -133,4 +133,42 @@ describe('TaskService', () => {
 
     expect(service.tasks().map((t) => t.id)).toEqual(['t5']);
   });
+
+  it('changes several tasks with one request, and puts what changed on the board', () => {
+    service.loadByProject('p1').subscribe();
+    backend.expectOne(URL).flush({ success: true, message: 'ok', data: [task('a'), task('b'), task('c')] });
+
+    let answer: ITask[] = [];
+    service.bulkUpdate('p1', ['a', 'b'], { status: 'DONE' }).subscribe((tasks) => (answer = tasks));
+    const req = backend.expectOne(`${URL}/bulk`);
+    expect(req.request.method).toBe('PATCH');
+    expect(req.request.body).toEqual({ taskIds: ['a', 'b'], status: 'DONE' });
+    // 'b' already was DONE: the API leaves it out of the answer.
+    req.flush({ success: true, message: 'ok', data: [task('a', 'DONE')] });
+
+    expect(answer.map((t) => t.id)).toEqual(['a']);
+    expect(service.tasks().map((t) => [t.id, t.status])).toEqual([['a', 'DONE'], ['b', 'TODO'], ['c', 'TODO']]);
+  });
+
+  it('deletes several tasks with one request, and brings them back with another', () => {
+    service.loadByProject('p1').subscribe();
+    backend.expectOne(URL).flush({ success: true, message: 'ok', data: [task('a'), task('b'), task('c')] });
+
+    service.bulkDelete('p1', ['a', 'c']).subscribe();
+    const del = backend.expectOne(`${URL}/bulk`);
+    expect(del.request.method).toBe('DELETE');
+    expect(del.request.body).toEqual({ taskIds: ['a', 'c'] });
+    del.flush({ success: true, message: 'ok', data: null });
+    expect(service.tasks().map((t) => t.id)).toEqual(['b']);
+
+    service.bulkRestore('p1', ['a', 'c']).subscribe();
+    const restore = backend.expectOne(`${URL}/bulk/restore`);
+    expect(restore.request.method).toBe('POST');
+    expect(restore.request.body).toEqual({ taskIds: ['a', 'c'] });
+    // The socket event of one of them may arrive first.
+    service.addFromSocket(task('a'));
+    restore.flush({ success: true, message: 'ok', data: [task('a'), task('c')] });
+
+    expect(service.tasks().map((t) => t.id).sort()).toEqual(['a', 'b', 'c']);
+  });
 });

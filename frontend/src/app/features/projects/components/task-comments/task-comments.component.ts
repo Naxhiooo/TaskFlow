@@ -10,6 +10,7 @@ import { LoadErrorComponent } from '../../../../shared/components/load-error/loa
 import { AuthService } from '../../../auth/services/auth.service';
 import { DateFormatPipe } from '../../../../shared/pipes/date-format.pipe';
 import { InitialsPipe } from '../../../../shared/pipes/initials.pipe';
+import { LinkifyPipe } from '../../../../shared/pipes/linkify.pipe';
 import { ConfirmDialogService } from '../../../../shared/services/confirm-dialog.service';
 import { IComment } from '../../../../shared/interfaces/comment.interface';
 import { IProjectMember } from '../../../../shared/interfaces/project.interface';
@@ -19,7 +20,7 @@ import { mentionAt, mentionedIn, membersMatching } from '../../utils/mentions';
 @Component({
   selector: 'app-task-comments',
   standalone: true,
-  imports: [ReactiveFormsModule, SlicePipe, DateFormatPipe, InitialsPipe, LoadErrorComponent],
+  imports: [ReactiveFormsModule, SlicePipe, DateFormatPipe, InitialsPipe, LinkifyPipe, LoadErrorComponent],
   templateUrl: './task-comments.component.html',
 })
 export class TaskCommentsComponent implements OnInit, OnDestroy {

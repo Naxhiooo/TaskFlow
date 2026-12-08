@@ -28,6 +28,17 @@
       <div class="form-group">
         <label for="task-description">Descripción</label>
         <textarea id="task-description" formControlName="description" rows="3" placeholder="Agrega más detalles..." maxlength="10000"></textarea>
+        <!-- The field shows text only: the addresses in it, to open them. -->
+        @if (descriptionLinks.length) {
+          <div class="description-links">
+            <span class="description-links-title" id="description-links-title">Enlaces</span>
+            <ul aria-labelledby="description-links-title">
+              @for (href of descriptionLinks; track href) {
+                <li><a class="text-link" [href]="href" target="_blank" rel="noopener noreferrer">{{ href }}<span class="sr-only"> (se abre en otra pestaña)</span></a></li>
+              }
+            </ul>
+          </div>
+        }
       </div>
 
       <!-- Estado + Prioridad -->

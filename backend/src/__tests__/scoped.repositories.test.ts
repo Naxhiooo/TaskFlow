@@ -127,7 +127,7 @@ describe('taskRepository', () => {
     const result = await taskRepository.update(TASK, PROJECT, { status: 'DONE' }, undefined, 1);
 
     expect((prisma.task.findMany as jest.Mock).mock.calls[0][0]).toEqual({
-      where: { projectId: PROJECT, status: 'DONE', archivedAt: null, id: { not: TASK } },
+      where: { projectId: PROJECT, status: 'DONE', archivedAt: null, id: { notIn: [TASK] } },
       select: { id: true, position: true },
       orderBy: [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
     });

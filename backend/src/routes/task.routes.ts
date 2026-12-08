@@ -3,9 +3,10 @@ import { body, query } from 'express-validator';
 import { taskController } from '../controllers/task.controller';
 import { authenticate } from '../middlewares/auth.middleware';
 import {
-  requireArchivedTaskAccess, requireProjectAccess, requireTaskAccess, requireTaskInProject,
+  requireArchivedTaskAccess, requireArchivedTasksAccess, requireProjectAccess, requireTaskAccess, requireTaskInProject,
+  requireTasksAccess,
 } from '../middlewares/project-access.middleware';
-import { validateRequest } from '../middlewares/validation.middleware';
+import { allowOnlyFields, validateRequest } from '../middlewares/validation.middleware';
 import { TaskStatus, TaskPriority } from '@prisma/client';
 
 const router = Router({ mergeParams: true });
@@ -56,8 +57,38 @@ const filterRules = [
     .withMessage('search must be text of 200 characters or fewer'),
 ];
 
+// Several tasks at once (the list's selection): room for a whole list, in one transaction.
+const MAX_BULK = 500;
+const BULK_FIELDS = ['status', 'priority', 'assign', 'unassign'];
+const bulkIds = [
+  body('taskIds').isArray({ min: 1, max: MAX_BULK }).withMessage(`taskIds must be a list of 1 to ${MAX_BULK} task IDs`).bail(),
+  body('taskIds.*').isUUID().withMessage('taskIds must contain task IDs'),
+];
+const bulkChangeRules = [
+  ...bulkIds,
+  body('status').optional().isIn(STATUSES).withMessage('Invalid status'),
+  body('priority').optional().isIn(PRIORITIES).withMessage('Invalid priority'),
+  body('assign').optional().isUUID().withMessage('assign must be a user ID'),
+  body('unassign').optional().isUUID().withMessage('unassign must be a user ID').bail()
+    .custom((value, { req }) => value !== req.body.assign).withMessage('assign and unassign must be different people'),
+  body().custom((value: Record<string, unknown>) => BULK_FIELDS.some((field) => value[field] !== undefined))
+    .withMessage(`Nothing to change: send ${BULK_FIELDS.join(', ')}`),
+];
+
 router.use(authenticate);
 router.use(requireProjectAccess());
+
+// Before the /:taskId routes. Validated first: the access check reads the list of tasks.
+router.patch(
+  '/bulk',
+  allowOnlyFields('taskIds', ...BULK_FIELDS),
+  bulkChangeRules,
+  validateRequest,
+  requireTasksAccess,
+  taskController.bulkUpdate
+);
+router.delete('/bulk', allowOnlyFields('taskIds'), bulkIds, validateRequest, requireTasksAccess, taskController.bulkDelete);
+router.post('/bulk/restore', allowOnlyFields('taskIds'), bulkIds, validateRequest, requireArchivedTasksAccess, taskController.bulkRestore);
 
 // Every /:taskId route checks that the task belongs to :projectId (requireTaskAccess includes that check).
 router.get('/', filterRules, validateRequest, taskController.getAll);

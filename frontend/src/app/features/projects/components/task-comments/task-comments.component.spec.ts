@@ -108,3 +108,37 @@ describe('TaskCommentsComponent: mentions', () => {
     });
   });
 });
+
+describe('TaskCommentsComponent: links', () => {
+  it('shows the web addresses of a comment as links to another tab, and the rest just as it was written', () => {
+    const comments = signal([{
+      id: 'c1', taskId: 't1', authorId: 'u-ana', content: 'Mira https://example.com/doc.\nY <b>esto</b> no',
+      createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z', author: { id: 'u-ana', name: 'Ana', avatarUrl: null },
+    }]);
+    TestBed.configureTestingModule({
+      imports: [TaskCommentsComponent],
+      providers: [
+        { provide: CommentService, useValue: { comments, loading: signal(false), loadByTask: vi.fn(() => of(undefined)), clear: vi.fn() } },
+        { provide: TaskService, useValue: { updateFromSocket: vi.fn() } },
+        { provide: ToastService, useValue: { error: vi.fn() } },
+        { provide: AuthService, useValue: { currentUser: () => ({ id: 'me', name: 'Yo' }) } },
+        { provide: ConfirmDialogService, useValue: { confirm: vi.fn() } },
+      ],
+    });
+    const fixture = TestBed.createComponent(TaskCommentsComponent);
+    fixture.componentRef.setInput('projectId', 'p1');
+    fixture.componentRef.setInput('taskId', 't1');
+    fixture.componentRef.setInput('members', []);
+    fixture.detectChanges();
+
+    const text = fixture.nativeElement.querySelector('.comment-content') as HTMLElement;
+    const link = text.querySelector('a') as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toBe('https://example.com/doc');
+    expect(link.target).toBe('_blank');
+    expect(link.rel).toBe('noopener noreferrer');
+    expect(link.textContent).toBe('https://example.com/doc (se abre en otra pestaña)');
+    // What looks like markup in a comment stays text.
+    expect(text.querySelector('b')).toBeNull();
+    expect(text.textContent).toBe('Mira https://example.com/doc (se abre en otra pestaña).\nY <b>esto</b> no');
+  });
+});

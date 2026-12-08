@@ -8,6 +8,10 @@ export const activityRepository = {
   create: (data: ICreateActivityDto) =>
     ActivityModel.create(data),
 
+  /** Several entries in one write (a change to several tasks at once). */
+  createMany: (entries: ICreateActivityDto[]) =>
+    ActivityModel.insertMany(entries),
+
   findByProject: (projectId: string, limit = 50, skip = 0, entityId?: string) =>
     ActivityModel.find(ofProject(projectId, entityId))
       .sort({ createdAt: -1 })

@@ -75,6 +75,17 @@ export interface IMyTask extends Pick<ITask, 'id' | 'title' | 'status' | 'priori
   project: { id: string; name: string };
 }
 
+/** One change to several tasks at once (the list's selection): at least one of the fields. */
+export interface IBulkTaskChange {
+  /** They go to the end of that column, in the order sent. */
+  status?: TaskStatus;
+  priority?: TaskPriority;
+  /** A member of the project, added to every task that does not have them. */
+  assign?: string;
+  /** Taken off every task that has them. */
+  unassign?: string;
+}
+
 export const TASK_STATUS_ORDER: TaskStatus[] = [
   'BACKLOG', 'TODO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE',
 ];

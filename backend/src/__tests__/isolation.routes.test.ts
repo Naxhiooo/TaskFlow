@@ -21,7 +21,7 @@ type MockRes = { status: (code: number) => { json: (body: unknown) => void } };
 jest.mock('../config/database.config', () => ({
   prisma: {
     projectMember: { findUnique: jest.fn() },
-    task:          { findFirst: jest.fn() },
+    task:          { findFirst: jest.fn(), findMany: jest.fn() },
   },
 }));
 
@@ -42,7 +42,12 @@ jest.mock('../routes/stats.routes',        () => ({ __esModule: true, default: j
 // Each controller handler answers 200 with the body it received.
 jest.mock('../controllers/task.controller', () => {
   const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
-  return { taskController: { getAll: ok(), getMine: ok(), getById: ok(), create: ok(), update: ok(), delete: ok(), restore: ok() } };
+  return {
+    taskController: {
+      getAll: ok(), getMine: ok(), getById: ok(), create: ok(), update: ok(), delete: ok(), restore: ok(),
+      bulkUpdate: ok(), bulkDelete: ok(), bulkRestore: ok(),
+    },
+  };
 });
 jest.mock('../controllers/comment.controller', () => {
   const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
@@ -67,6 +72,7 @@ jest.mock('../controllers/project.controller', () => {
 
 const findMember = prisma.projectMember.findUnique as jest.Mock;
 const findTask   = prisma.task.findFirst as jest.Mock;
+const findTasks  = prisma.task.findMany as jest.Mock;
 
 const PROJECT = '11111111-1111-4111-8111-111111111111';
 const TASK    = '33333333-3333-4333-8333-333333333333';
@@ -300,5 +306,108 @@ describe('project create and update', () => {
     const res = await send('POST', '/projects', { json: { name: 'x'.repeat(201) } });
 
     expect(res.status).toBe(422);
+  });
+});
+
+describe('several tasks at once (the list selection)', () => {
+  const bulk   = `/projects/${PROJECT}/tasks/bulk`;
+  const TASK_2 = '88888888-8888-4888-8888-888888888888';
+  const mine   = { creatorId: USER, assignees: [] };
+  const theirs = { creatorId: OTHER, assignees: [{ userId: OTHER }] };
+
+  beforeEach(() => {
+    findMember.mockResolvedValue({ role: 'OWNER' });
+    findTasks.mockResolvedValue([mine, mine]);
+  });
+
+  it.each([
+    ['PATCH',  bulk,                 {}],
+    ['PATCH',  bulk,                 { taskIds: [], status: 'DONE' }],
+    ['PATCH',  bulk,                 { taskIds: TASK, status: 'DONE' }],
+    ['PATCH',  bulk,                 { taskIds: ['tarea-1'], status: 'DONE' }],
+    ['PATCH',  bulk,                 { taskIds: Array(501).fill(TASK), status: 'DONE' }],
+    ['PATCH',  bulk,                 { taskIds: [TASK] }],
+    ['PATCH',  bulk,                 { taskIds: [TASK], status: 'ARCHIVADA' }],
+    ['PATCH',  bulk,                 { taskIds: [TASK], priority: null }],
+    ['PATCH',  bulk,                 { taskIds: [TASK], assign: 'ana' }],
+    ['PATCH',  bulk,                 { taskIds: [TASK], assign: USER, unassign: USER }],
+    ['PATCH',  bulk,                 { taskIds: [TASK], status: 'DONE', title: 'Otra' }],
+    ['DELETE', bulk,                 {}],
+    ['DELETE', bulk,                 { taskIds: [TASK], status: 'DONE' }],
+    ['POST',   `${bulk}/restore`,    { taskIds: ['%00'] }],
+  ])('%s %s refuses %j with 422, before reading any task', async (method, path, json) => {
+    const res = await send(method, path, { json });
+
+    expect(res.status).toBe(422);
+    expect(findTasks).not.toHaveBeenCalled();
+    expect(handlers().filter((handler) => handler.mock.calls.length)).toHaveLength(0);
+  });
+
+  it.each([
+    ['PATCH',  bulk,              () => taskController.bulkUpdate,  { taskIds: [TASK, TASK_2], status: 'DONE', priority: 'HIGH', assign: OTHER }],
+    ['DELETE', bulk,              () => taskController.bulkDelete,  { taskIds: [TASK, TASK_2] }],
+    ['POST',   `${bulk}/restore`, () => taskController.bulkRestore, { taskIds: [TASK, TASK_2] }],
+  ])('%s %s reaches its own handler, not the one for a single task', async (method, path, handler, json) => {
+    const res = await send(method, path, { json });
+
+    expect(res.status).toBe(200);
+    expect(handler()).toHaveBeenCalledTimes(1);
+    expect(taskController.update).not.toHaveBeenCalled();
+    expect(taskController.delete).not.toHaveBeenCalled();
+    expect(taskController.restore).not.toHaveBeenCalled();
+  });
+
+  it('answers 404, and changes nothing, when one of the tasks is not in the project (or is deleted)', async () => {
+    findTasks.mockResolvedValue([mine]);
+
+    const res = await send('PATCH', bulk, { json: { taskIds: [TASK, TASK_2, TASK], status: 'DONE' } });
+
+    expect(res.status).toBe(404);
+    expect(findTasks).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: { in: [TASK, TASK_2] }, projectId: PROJECT, archivedAt: null },
+    }));
+    expect(taskController.bulkUpdate).not.toHaveBeenCalled();
+  });
+
+  it('restoring looks for deleted tasks', async () => {
+    await send('POST', `${bulk}/restore`, { json: { taskIds: [TASK, TASK_2] } });
+
+    expect(findTasks).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: { in: [TASK, TASK_2] }, projectId: PROJECT, archivedAt: { not: null } },
+    }));
+  });
+
+  it.each([
+    ['PATCH',  bulk,              { taskIds: [TASK, TASK_2], priority: 'LOW' }],
+    ['DELETE', bulk,              { taskIds: [TASK, TASK_2] }],
+    ['POST',   `${bulk}/restore`, { taskIds: [TASK, TASK_2] }],
+  ])('%s %s answers 403 to a MEMBER when one of the tasks is not theirs, and changes none', async (method, path, json) => {
+    findMember.mockResolvedValue({ role: 'MEMBER' });
+    findTasks.mockResolvedValue([mine, theirs]);
+
+    const res = await send(method, path, { json });
+
+    expect(res.status).toBe(403);
+    expect(handlers().filter((handler) => handler.mock.calls.length)).toHaveLength(0);
+  });
+
+  it('lets a MEMBER change tasks they created or are assigned to', async () => {
+    findMember.mockResolvedValue({ role: 'MEMBER' });
+    findTasks.mockResolvedValue([mine, { creatorId: OTHER, assignees: [{ userId: USER }] }]);
+
+    const res = await send('PATCH', bulk, { json: { taskIds: [TASK, TASK_2], status: 'IN_PROGRESS' } });
+
+    expect(res.status).toBe(200);
+    expect(taskController.bulkUpdate).toHaveBeenCalled();
+  });
+
+  it('lets an ADMIN change anyone\'s tasks', async () => {
+    findMember.mockResolvedValue({ role: 'ADMIN' });
+    findTasks.mockResolvedValue([theirs, theirs]);
+
+    const res = await send('DELETE', bulk, { json: { taskIds: [TASK, TASK_2] } });
+
+    expect(res.status).toBe(200);
+    expect(taskController.bulkDelete).toHaveBeenCalled();
   });
 });

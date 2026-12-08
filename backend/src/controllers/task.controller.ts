@@ -61,4 +61,26 @@ export const taskController = {
       sendSuccess(res, task, 'Task restored');
     } catch (err) { next(err); }
   },
+
+  /** Answers the tasks that changed (those that already were so are left out). */
+  bulkUpdate: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const tasks = await taskService.bulkUpdate(req.params['projectId'], req.auth!.sub, req.body);
+      sendSuccess(res, tasks, 'Tasks updated');
+    } catch (err) { next(err); }
+  },
+
+  bulkDelete: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      await taskService.bulkDelete(req.params['projectId'], req.auth!.sub, req.body.taskIds);
+      sendSuccess(res, null, 'Tasks deleted');
+    } catch (err) { next(err); }
+  },
+
+  bulkRestore: async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const tasks = await taskService.bulkRestore(req.params['projectId'], req.auth!.sub, req.body.taskIds);
+      sendSuccess(res, tasks, 'Tasks restored');
+    } catch (err) { next(err); }
+  },
 };
