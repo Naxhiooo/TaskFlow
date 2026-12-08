@@ -33,7 +33,7 @@
                       @if (task.dueDate && section.key !== 'today') {
                         <span [class.due-date--overdue]="section.overdue">{{ task.dueDate | dateFormat:'dateOnly' }}</span>
                       }
-                      <span class="priority-badge" [style.background-color]="task.priority | priorityLabel:'color'">{{ task.priority | priorityLabel }}</span>
+                      <span class="priority-badge" [style.background-color]="task.priority | priorityLabel:'color'" [style.color]="(task.priority | priorityLabel:'color') | textOn">{{ task.priority | priorityLabel }}</span>
                     </span>
                   </a>
                 </li>

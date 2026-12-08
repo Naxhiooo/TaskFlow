@@ -14,6 +14,7 @@ import { ConfirmDialogService } from '../../../../shared/services/confirm-dialog
 import { IComment } from '../../../../shared/interfaces/comment.interface';
 import { IProjectMember } from '../../../../shared/interfaces/project.interface';
 import { can } from '../../../../shared/utils/permissions';
+import { mentionAt, mentionedIn, membersMatching } from '../../utils/mentions';
 
 @Component({
   selector: 'app-task-comments',
@@ -36,16 +37,26 @@ export class TaskCommentsComponent implements OnInit, OnDestroy {
   readonly editError   = signal('');
   readonly loadFailed  = signal(false);
 
-  // @mention state
-  readonly mentionQuery  = signal('');
-  readonly mentionAnchor = signal(-1);
-  readonly mentionOpen   = signal(false);
-  readonly mentionIds    = signal<string[]>([]);
+  // @mention: the @ being typed and the members whose name matches what follows it. The list works from the
+  // comment box, as a combobox's does: arrows choose (aria-activedescendant), Enter or Tab insert, Escape closes.
+  readonly mention       = signal<{ query: string; start: number } | null>(null);
+  readonly mentionActive = signal(0);
 
   readonly mentionMembers = computed(() => {
-    if (!this.mentionOpen()) return [];
-    const q = this.mentionQuery().toLowerCase();
-    return this.members.filter((m) => m.user?.name?.toLowerCase().includes(q));
+    const mention = this.mention();
+    return mention ? membersMatching(this.members, mention.query) : [];
+  });
+
+  readonly activeMentionId = computed(() => {
+    const member = this.mentionMembers()[this.mentionActive()];
+    return member ? this.mentionOptionId(member) : null;
+  });
+
+  /** What a screen reader hears when the list opens or changes. */
+  readonly mentionStatus = computed(() => {
+    const count = this.mentionMembers().length;
+    if (!count) return '';
+    return `${count} ${count === 1 ? 'persona' : 'personas'} para mencionar: flechas para elegir, Enter para insertar.`;
   });
 
   constructor(
@@ -81,56 +92,70 @@ export class TaskCommentsComponent implements OnInit, OnDestroy {
     this.commentService.clear();
   }
 
-  handleInput(e: Event): void {
-    const ta  = e.target as HTMLTextAreaElement;
-    const val = ta.value;
-    const pos = ta.selectionStart ?? val.length;
-    const textBeforeCursor = val.slice(0, pos);
-    const match = textBeforeCursor.match(/@(\w*)$/);
-
-    if (match) {
-      this.mentionQuery.set(match[1]);
-      this.mentionAnchor.set(pos - match[0].length);
-      this.mentionOpen.set(true);
-    } else {
-      this.mentionOpen.set(false);
-    }
+  mentionOptionId(member: IProjectMember): string {
+    return `mention-option-${member.userId}`;
   }
 
+  /** Typing, or moving the caret with a click, opens, narrows or closes the list. */
+  handleInput(e: Event): void {
+    const ta = e.target as HTMLTextAreaElement;
+    this.mention.set(mentionAt(ta.value, ta.selectionStart ?? ta.value.length));
+    this.mentionActive.set(0);
+  }
+
+  onMentionKeydown(e: KeyboardEvent): void {
+    const options = this.mentionMembers();
+    if (!options.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const next = (this.mentionActive() + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+      this.mentionActive.set(next);
+      document.getElementById(this.mentionOptionId(options[next]))?.scrollIntoView?.({ block: 'nearest' });
+    } else if ((e.key === 'Enter' || e.key === 'Tab') && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+      this.selectMention(options[this.mentionActive()] ?? options[0]);
+    } else if (e.key === 'Escape') {
+      this.closeMention();
+      e.stopPropagation();   // closes the list, not the task's dialog
+    } else {
+      return;
+    }
+    e.preventDefault();
+  }
+
+  /** Puts "@Name " in place of the @ being typed, and the caret after it. */
   selectMention(member: IProjectMember): void {
-    const ta  = this.contentRef.nativeElement;
-    const val = this.form.get('content')!.value as string;
-    const anchor = this.mentionAnchor();
-    const pos    = ta.selectionStart ?? val.length;
+    const ta    = this.contentRef.nativeElement;
+    const value = (this.form.get('content')!.value as string | null) ?? '';
+    const caret = ta.selectionStart ?? value.length;
+    const typed = mentionAt(value, caret);
+    this.closeMention();
+    if (!typed || !member.user) return;   // the caret moved away from it
 
-    const before = val.slice(0, anchor);
-    const after  = val.slice(pos);
-    const newVal = `${before}@${member.user!.name} ${after}`;
-
-    this.form.get('content')!.setValue(newVal);
-    this.mentionOpen.set(false);
-    this.mentionIds.update((ids) => [...new Set([...ids, member.userId])]);
-
+    const inserted = `@${member.user.name} `;
+    this.form.get('content')!.setValue(value.slice(0, typed.start) + inserted + value.slice(caret));
+    const after = typed.start + inserted.length;
     setTimeout(() => {
-      const newPos = (before + '@' + member.user!.name + ' ').length;
       ta.focus();
-      ta.setSelectionRange(newPos, newPos);
+      ta.setSelectionRange(after, after);
     });
   }
 
-  closeMention(): void { this.mentionOpen.set(false); }
+  closeMention(): void {
+    this.mention.set(null);
+  }
 
   submit(): void {
     if (this.form.invalid) return;
     this.submitting.set(true);
 
+    // The mentions are read from the text as it is sent: one picked and then deleted is not sent.
+    const content: string = this.form.value.content;
+    this.closeMention();
     this.commentService.create(this.projectId, this.taskId, {
-      content:    this.form.value.content,
-      mentionIds: this.mentionIds(),
+      content,
+      mentionIds: mentionedIn(content, this.members),
     }).subscribe({
       next: () => {
         this.form.reset();
-        this.mentionIds.set([]);
         this.submitting.set(false);
         this.updateCardCount();
       },

@@ -4,7 +4,7 @@ import { TaskPriority } from '../interfaces/task.interface';
 const PRIORITY_MAP: Record<TaskPriority, { label: string; color: string }> = {
   LOW:      { label: 'Baja',     color: '#6b7280' },
   MEDIUM:   { label: 'Media',    color: '#f59e0b' },
-  HIGH:     { label: 'Alta',     color: '#ef4444' },
+  HIGH:     { label: 'Alta',     color: '#dc2626' },
   CRITICAL: { label: 'Crítica',  color: '#7c3aed' },
 };
 

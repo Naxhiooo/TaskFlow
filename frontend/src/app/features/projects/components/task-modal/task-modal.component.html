@@ -1,9 +1,9 @@
-<div class="modal-overlay" (click)="close()">
-  <div class="modal modal--large" (click)="$event.stopPropagation()">
+<!-- The content of a CDK dialog, which the project's page opens: role, focus trap, Escape and the backdrop are its. -->
+<div class="modal modal--large">
 
     <div class="modal-header">
-      <h2>{{ isEdit ? 'Editar tarea' : 'Nueva tarea' }}</h2>
-      <button class="btn-close" (click)="close()">✕</button>
+      <h2 id="task-modal-title">{{ isEdit ? 'Editar tarea' : 'Nueva tarea' }}</h2>
+      <button type="button" class="btn-close" aria-label="Cerrar" (click)="close()">✕</button>
     </div>
 
     @if (error()) {
@@ -17,8 +17,8 @@
 
       <!-- Título -->
       <div class="form-group">
-        <label>Título *</label>
-        <input type="text" formControlName="title" placeholder="¿Qué hay que hacer?" maxlength="200" />
+        <label for="task-title">Título *</label>
+        <input id="task-title" type="text" formControlName="title" placeholder="¿Qué hay que hacer?" maxlength="200" />
         @if (form.get('title')?.invalid && form.get('title')?.touched) {
           <span class="field-error">El título es obligatorio.</span>
         }
@@ -26,15 +26,15 @@
 
       <!-- Descripción -->
       <div class="form-group">
-        <label>Descripción</label>
-        <textarea formControlName="description" rows="3" placeholder="Agrega más detalles..." maxlength="10000"></textarea>
+        <label for="task-description">Descripción</label>
+        <textarea id="task-description" formControlName="description" rows="3" placeholder="Agrega más detalles..." maxlength="10000"></textarea>
       </div>
 
       <!-- Estado + Prioridad -->
       <div class="form-row">
         <div class="form-group">
-          <label>Estado</label>
-          <select formControlName="status">
+          <label for="task-status">Estado</label>
+          <select id="task-status" formControlName="status">
             @for (s of statuses; track s) {
               <option [value]="s">{{ statusLabels[s] }}</option>
             }
@@ -42,8 +42,8 @@
         </div>
 
         <div class="form-group">
-          <label>Prioridad</label>
-          <select formControlName="priority">
+          <label for="task-priority">Prioridad</label>
+          <select id="task-priority" formControlName="priority">
             @for (p of priorities; track p) {
               <option [value]="p">{{ priorityLabels[p] }}</option>
             }
@@ -53,11 +53,13 @@
 
       <!-- Asignados -->
       <div class="form-group">
-        <label>Asignados</label>
-        <div class="assignee-dropdown-wrap" (click)="$event.stopPropagation()">
+        <label id="task-assignees-label">Asignados</label>
+        <div class="assignee-dropdown-wrap" (click)="$event.stopPropagation()" (keydown.escape)="closeAssigneeDropdown($event)">
 
           <!-- Trigger -->
-          <button type="button" class="assignee-trigger" (click)="toggleAssigneeDropdown($event)">
+          <button #assigneeTrigger type="button" class="assignee-trigger" (click)="toggleAssigneeDropdown($event)"
+                  [attr.aria-label]="'Asignados: ' + assigneeTriggerLabel" [attr.aria-expanded]="assigneeDropdownOpen()"
+                  aria-controls="task-assignee-options">
             <div class="assignee-trigger-left">
               @if (selectedMembers().length) {
                 <div class="assignee-stack assignee-stack--sm">
@@ -80,7 +82,7 @@
 
           <!-- Dropdown -->
           @if (assigneeDropdownOpen()) {
-            <div class="assignee-dropdown">
+            <div id="task-assignee-options" class="assignee-dropdown" role="group" aria-labelledby="task-assignees-label">
               @if (!members.length) {
                 <div class="assignee-dropdown-empty">Sin miembros en el proyecto.</div>
               }
@@ -106,14 +108,14 @@
 
       <!-- Fecha -->
       <div class="form-group">
-        <label>Fecha límite</label>
-        <input type="date" formControlName="dueDate" max="9999-12-31" />
+        <label for="task-due-date">Fecha límite</label>
+        <input id="task-due-date" type="date" formControlName="dueDate" max="9999-12-31" />
       </div>
 
       <!-- Etiquetas -->
       <div class="form-group">
-        <label>Etiquetas</label>
-        <div class="label-selector">
+        <label id="task-labels-label">Etiquetas</label>
+        <div class="label-selector" role="group" aria-labelledby="task-labels-label">
           @for (label of labelService.labels(); track label.id) {
             @if (editingLabelId() === label.id) {
               <!-- Inline edit form -->
@@ -124,22 +126,25 @@
                   [value]="editLabelName()"
                   (input)="editLabelName.set($any($event.target).value)"
                   (keydown.enter)="saveEditLabel()"
-                  (keydown.escape)="cancelEditLabel()"
+                  aria-label="Nombre de la etiqueta"
+                  (keydown.escape)="cancelEditLabel(); $event.stopPropagation()"
                   maxlength="30" />
-                <div class="label-edit-colors">
-                  @for (color of presetColors; track color) {
+                <div class="label-edit-colors" role="group" aria-label="Color">
+                  @for (color of presetColors; track color.value) {
                     <button
                       type="button"
                       class="color-swatch color-swatch--xs"
-                      [style.background-color]="color"
-                      [class.color-swatch--active]="editLabelColor() === color"
-                      (click)="editLabelColor.set(color)">
+                      [style.background-color]="color.value"
+                      [class.color-swatch--active]="editLabelColor() === color.value"
+                      [attr.aria-label]="color.name"
+                      [attr.aria-pressed]="editLabelColor() === color.value"
+                      (click)="editLabelColor.set(color.value)">
                     </button>
                   }
                 </div>
                 <div class="label-edit-actions">
-                  <button type="button" class="btn btn-ghost btn-xs" (click)="cancelEditLabel()">✕</button>
-                  <button type="button" class="btn btn-primary btn-xs" [disabled]="!editLabelName().trim() || savingLabel()" (click)="saveEditLabel()">✓</button>
+                  <button type="button" class="btn btn-ghost btn-xs" aria-label="Cancelar" (click)="cancelEditLabel()">✕</button>
+                  <button type="button" class="btn btn-primary btn-xs" aria-label="Guardar etiqueta" [disabled]="!editLabelName().trim() || savingLabel()" (click)="saveEditLabel()">✓</button>
                 </div>
               </div>
             } @else {
@@ -147,23 +152,25 @@
                 <button
                   type="button"
                   class="label-chip"
+                  [id]="'label-chip-' + label.id"
                   [class.label-chip--selected]="isSelected(label.id)"
+                  [attr.aria-pressed]="isSelected(label.id)"
                   [style.background-color]="isSelected(label.id) ? label.color : 'transparent'"
                   [style.border-color]="label.color"
-                  [style.color]="isSelected(label.id) ? '#fff' : label.color"
+                  [style.color]="isSelected(label.id) ? (label.color | textOn) : null"
                   (click)="toggleLabel(label.id)">
                   {{ label.name }}
                 </button>
                 @if (canManageLabels) {
                   <div class="label-chip-actions">
-                    <button type="button" class="label-action-btn" title="Editar" (click)="startEditLabel(label.id, label.name, label.color, $event)">✎</button>
-                    <button type="button" class="label-action-btn label-action-btn--danger" title="Eliminar" (click)="deleteLabel(label.id, label.name, $event)">✕</button>
+                    <button type="button" class="label-action-btn" title="Editar" [attr.aria-label]="'Editar la etiqueta ' + label.name" (click)="startEditLabel(label.id, label.name, label.color, $event)">✎</button>
+                    <button type="button" class="label-action-btn label-action-btn--danger" title="Eliminar" [attr.aria-label]="'Eliminar la etiqueta ' + label.name" (click)="deleteLabel(label.id, label.name, $event)">✕</button>
                   </div>
                 }
               </div>
             }
           }
-          <button type="button" class="label-chip label-chip--add" (click)="showNewLabel.set(!showNewLabel())">
+          <button type="button" class="label-chip label-chip--add" [attr.aria-expanded]="showNewLabel()" (click)="showNewLabel.set(!showNewLabel())">
             + Nueva
           </button>
         </div>
@@ -173,18 +180,21 @@
             <input
               type="text"
               placeholder="Nombre de etiqueta"
+              aria-label="Nombre de la etiqueta nueva"
               [value]="newLabelName()"
               (input)="newLabelName.set($any($event.target).value)"
               (keydown.enter)="createLabel()"
               maxlength="30" />
-            <div class="color-presets">
-              @for (color of presetColors; track color) {
+            <div class="color-presets" role="group" aria-label="Color">
+              @for (color of presetColors; track color.value) {
                 <button
                   type="button"
                   class="color-swatch"
-                  [style.background-color]="color"
-                  [class.color-swatch--active]="newLabelColor() === color"
-                  (click)="newLabelColor.set(color)">
+                  [style.background-color]="color.value"
+                  [class.color-swatch--active]="newLabelColor() === color.value"
+                  [attr.aria-label]="color.name"
+                  [attr.aria-pressed]="newLabelColor() === color.value"
+                  (click)="newLabelColor.set(color.value)">
                 </button>
               }
             </div>
@@ -236,5 +246,4 @@
       </div>
     </div>
 
-  </div>
 </div>

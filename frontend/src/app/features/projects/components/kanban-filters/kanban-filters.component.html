@@ -2,21 +2,23 @@
   <form [formGroup]="form" class="filters-form">
 
     <div class="filter-search">
-      <span class="filter-icon">🔍</span>
+      <span class="filter-icon" aria-hidden="true">🔍</span>
       <input
+        id="task-search"
         type="text"
+        aria-label="Buscar en las tareas"
         formControlName="search"
         placeholder="Buscar en títulos y descripciones..." />
     </div>
 
-    <select formControlName="priority" class="filter-select">
+    <select formControlName="priority" class="filter-select" aria-label="Prioridad">
       <option value="">Todas las prioridades</option>
       @for (p of priorities; track p.value) {
         <option [value]="p.value">{{ p.label }}</option>
       }
     </select>
 
-    <select formControlName="assigneeId" class="filter-select">
+    <select formControlName="assigneeId" class="filter-select" aria-label="Miembro">
       <option value="">Todos los miembros</option>
       @for (m of members; track m.userId) {
         <option [value]="m.userId">{{ m.user?.name }}</option>

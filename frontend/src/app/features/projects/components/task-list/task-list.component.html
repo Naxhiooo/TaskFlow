@@ -37,7 +37,7 @@
               @if (task.labels?.length) {
                 <div class="task-labels">
                   @for (l of task.labels!; track l.label.id) {
-                    <span class="task-label-chip" [style.background-color]="l.label.color">{{ l.label.name }}</span>
+                    <span class="task-label-chip" [style.background-color]="l.label.color" [style.color]="l.label.color | textOn">{{ l.label.name }}</span>
                   }
                 </div>
               }
@@ -49,7 +49,7 @@
               </span>
             </td>
             <td>
-              <span class="priority-badge" [style.background-color]="task.priority | priorityLabel:'color'">{{ task.priority | priorityLabel }}</span>
+              <span class="priority-badge" [style.background-color]="task.priority | priorityLabel:'color'" [style.color]="(task.priority | priorityLabel:'color') | textOn">{{ task.priority | priorityLabel }}</span>
             </td>
             <td class="task-list-due" [class.due-date--overdue]="isOverdue(task)">
               @if (task.dueDate) {

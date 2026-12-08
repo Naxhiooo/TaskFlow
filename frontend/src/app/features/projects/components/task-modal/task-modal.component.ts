@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter, OnInit, HostListener, signal, computed } from '@angular/core';
+import { Component, Input, Output, EventEmitter, OnInit, HostListener, ViewChild, ElementRef, Injector, afterNextRender, inject, signal } from '@angular/core';
 import { SlicePipe } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -8,6 +8,8 @@ import { ToastService } from '../../../../core/services/toast.service';
 import { TaskCommentsComponent } from '../task-comments/task-comments.component';
 import { ActivityFeedComponent } from '../activity-feed/activity-feed.component';
 import { ConfirmDialogService } from '../../../../shared/services/confirm-dialog.service';
+import { TextOnPipe } from '../../../../shared/pipes/text-on.pipe';
+import { LABEL_COLORS } from '../../../../shared/utils/color.utils';
 import { AuthService } from '../../../auth/services/auth.service';
 import { ITask, ITaskAssignee, ICreateTaskRequest, IUpdateTaskRequest, TaskStatus, TaskPriority } from '../../../../shared/interfaces/task.interface';
 import { IProjectMember } from '../../../../shared/interfaces/project.interface';
@@ -15,8 +17,6 @@ import { parseApiError } from '../../../../shared/utils/api-error.utils';
 import { isReportedGlobally } from '../../../../core/interceptors/error.interceptor';
 import { toDateOnly } from '../../../../shared/utils/date-only.utils';
 import { can, canEditTask } from '../../../../shared/utils/permissions';
-
-const PRESET_COLORS = ['#ef4444','#f97316','#eab308','#22c55e','#3b82f6','#8b5cf6','#ec4899'];
 
 /** The editable fields of a task, normalised so that two drafts are equal when nothing really changed. */
 interface TaskDraft {
@@ -45,7 +45,7 @@ const draftFromTask = (task: ITask): TaskDraft => ({
 @Component({
   selector: 'app-task-modal',
   standalone: true,
-  imports: [ReactiveFormsModule, TaskCommentsComponent, ActivityFeedComponent, SlicePipe],
+  imports: [ReactiveFormsModule, TaskCommentsComponent, ActivityFeedComponent, SlicePipe, TextOnPipe],
   templateUrl: './task-modal.component.html',
 })
 export class TaskModalComponent implements OnInit {
@@ -91,6 +91,16 @@ export class TaskModalComponent implements OnInit {
     this.assigneeDropdownOpen.update((v) => !v);
   }
 
+  @ViewChild('assigneeTrigger') private assigneeTrigger?: ElementRef<HTMLButtonElement>;
+
+  /** Escape closes the open list of members first, and the modal only on a second press. */
+  closeAssigneeDropdown(e: Event): void {
+    if (!this.assigneeDropdownOpen()) return;
+    e.stopPropagation();
+    this.assigneeDropdownOpen.set(false);
+    this.assigneeTrigger?.nativeElement.focus();
+  }
+
   get assigneeTriggerLabel(): string {
     const ids = this.selectedAssigneeIds();
     if (ids.size === 0) return 'Sin asignar';
@@ -109,15 +119,26 @@ export class TaskModalComponent implements OnInit {
   readonly selectedIds   = signal<Set<string>>(new Set());
   readonly showNewLabel  = signal(false);
   readonly newLabelName  = signal('');
-  readonly newLabelColor = signal(PRESET_COLORS[0]);
+  readonly newLabelColor = signal(LABEL_COLORS[0].value);
   readonly creatingLabel = signal(false);
-  readonly presetColors  = PRESET_COLORS;
+  readonly presetColors  = LABEL_COLORS;
 
   // Label editing
   readonly editingLabelId    = signal<string | null>(null);
   readonly editLabelName     = signal('');
-  readonly editLabelColor    = signal(PRESET_COLORS[0]);
+  readonly editLabelColor    = signal(LABEL_COLORS[0].value);
   readonly savingLabel       = signal(false);
+
+  private readonly host     = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+
+  /**
+   * Moves the focus once the next change is on screen. Editing, saving or deleting a label replaces the button
+   * that had it, and the focus would otherwise fall out of the dialog.
+   */
+  private focusSoon(selector: string): void {
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus(), { injector: this.injector });
+  }
 
   get isEdit(): boolean { return !!this.task; }
 
@@ -189,7 +210,7 @@ export class TaskModalComponent implements OnInit {
       next: (res) => {
         if (res.data) this.toggleLabel(res.data.id);
         this.newLabelName.set('');
-        this.newLabelColor.set(PRESET_COLORS[0]);
+        this.newLabelColor.set(LABEL_COLORS[0].value);
         this.showNewLabel.set(false);
         this.creatingLabel.set(false);
       },
@@ -202,9 +223,14 @@ export class TaskModalComponent implements OnInit {
     this.editingLabelId.set(id);
     this.editLabelName.set(name);
     this.editLabelColor.set(color);
+    this.focusSoon('.label-edit-input');
   }
 
-  cancelEditLabel(): void { this.editingLabelId.set(null); }
+  cancelEditLabel(): void {
+    const id = this.editingLabelId();
+    this.editingLabelId.set(null);
+    if (id) this.focusSoon(`#label-chip-${id}`);
+  }
 
   saveEditLabel(): void {
     const id   = this.editingLabelId();
@@ -212,7 +238,7 @@ export class TaskModalComponent implements OnInit {
     if (!id || !name) return;
     this.savingLabel.set(true);
     this.labelService.update(this.projectId, id, name, this.editLabelColor()).subscribe({
-      next: () => { this.savingLabel.set(false); this.editingLabelId.set(null); },
+      next: () => { this.savingLabel.set(false); this.editingLabelId.set(null); this.focusSoon(`#label-chip-${id}`); },
       error: () => this.savingLabel.set(false),
     });
   }
@@ -224,9 +250,11 @@ export class TaskModalComponent implements OnInit {
       message:      `¿Eliminar la etiqueta "${name}"? Se quitará de todas las tareas.`,
       confirmLabel: 'Eliminar',
     });
+    // Back on the label, not on «Eliminar»: after a click that button is hidden again.
+    this.focusSoon(`#label-chip-${id}`);
     if (!confirmed) return;
     this.selectedIds.update((set) => { const next = new Set(set); next.delete(id); return next; });
-    this.labelService.delete(this.projectId, id).subscribe();
+    this.labelService.delete(this.projectId, id).subscribe({ next: () => this.focusSoon('.label-chip--add') });
   }
 
   close(): void { this.closed.emit(); }

@@ -2,6 +2,7 @@ import { Component, OnInit, computed, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TaskService } from '../../../projects/services/task.service';
 import { PriorityLabelPipe } from '../../../../shared/pipes/priority-label.pipe';
+import { TextOnPipe } from '../../../../shared/pipes/text-on.pipe';
 import { DateFormatPipe } from '../../../../shared/pipes/date-format.pipe';
 import { LoadErrorComponent } from '../../../../shared/components/load-error/load-error.component';
 import { IMyTask } from '../../../../shared/interfaces/task.interface';
@@ -36,7 +37,7 @@ export const groupByDue = (tasks: IMyTask[], today = localToday()): IDueGroups =
 @Component({
   selector: 'app-my-tasks',
   standalone: true,
-  imports: [RouterLink, PriorityLabelPipe, DateFormatPipe, LoadErrorComponent],
+  imports: [RouterLink, PriorityLabelPipe, TextOnPipe, DateFormatPipe, LoadErrorComponent],
   templateUrl: './my-tasks.component.html',
 })
 export class MyTasksComponent implements OnInit {

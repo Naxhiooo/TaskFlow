@@ -31,14 +31,17 @@
     <div class="kanban-column">
 
       <div class="column-header">
-        <span class="column-title">{{ status | statusLabel }}</span>
+        <span class="column-title" [id]="'column-' + status">{{ status | statusLabel }}</span>
         <div class="column-header-actions">
           <span class="column-count">{{ getColumnTasks(status).length }}</span>
-          <button class="btn-add-task" (click)="openCreate(status)" title="Agregar tarea">+</button>
+          <button type="button" class="btn-add-task" (click)="openCreate(status)" title="Agregar tarea"
+                  [attr.aria-label]="'Agregar tarea en ' + (status | statusLabel)">+</button>
         </div>
       </div>
 
       <div class="column-tasks"
+           role="list"
+           [attr.aria-labelledby]="'column-' + status"
            cdkDropList
            [cdkDropListData]="getColumnTasks(status)"
            (cdkDropListDropped)="onDrop($event, status)">
@@ -46,10 +49,17 @@
         @for (task of getColumnTasks(status); track task.id) {
           <app-task-card
             cdkDrag
+            role="listitem"
+            [attr.data-task-id]="task.id"
             [cdkDragData]="task"
             [cdkDragDisabled]="!canMove(task)"
             [task]="task"
             [projectId]="projectId"
+            [movable]="canMove(task)"
+            [moveTargets]="otherColumns[status]"
+            [canMoveUp]="!$first"
+            [canMoveDown]="!$last"
+            (move)="moveByKeyboard(task, $event)"
             (cdkDragStarted)="onDragStarted()"
             (cdkDragMoved)="onDragMoved($event)"
             (cdkDragEnded)="onDragEnded()"
@@ -60,7 +70,7 @@
           </ng-template>
           </app-task-card>
         } @empty {
-          <div class="empty-column">Sin tareas</div>
+          <div class="empty-column" role="listitem">Sin tareas</div>
         }
 
       </div>

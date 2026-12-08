@@ -2,23 +2,31 @@
   <div class="task-card-header">
     <span
       class="priority-badge"
-      [style.background-color]="task.priority | priorityLabel:'color'">
+      [style.background-color]="task.priority | priorityLabel:'color'" [style.color]="(task.priority | priorityLabel:'color') | textOn">
       {{ task.priority | priorityLabel }}
     </span>
-    @if (task._count?.comments) {
-      <span class="comment-count">💬 {{ task._count!.comments }}</span>
-    }
+    <div class="task-card-header-end">
+      @if (task._count?.comments) {
+        <span class="comment-count">💬 {{ task._count!.comments }}</span>
+      }
+      <!-- Dragging with the keyboard: the menu moves the card to another column, or up and down in its own. -->
+      @if (movable) {
+        <button type="button" class="task-card-move" title="Mover a…" [attr.aria-label]="'Mover «' + task.title + '»'"
+                [cdkMenuTriggerFor]="moveMenu" (click)="$event.stopPropagation()">⋯</button>
+      }
+    </div>
   </div>
 
   @if (task.labels?.length) {
     <div class="task-labels">
       @for (l of task.labels!; track l.label.id) {
-        <span class="task-label-chip" [style.background-color]="l.label.color">{{ l.label.name }}</span>
+        <span class="task-label-chip" [style.background-color]="l.label.color" [style.color]="l.label.color | textOn">{{ l.label.name }}</span>
       }
     </div>
   }
 
-  <h4 class="task-title">{{ task.title | truncate:80 }}</h4>
+  <!-- The title is the card's button: Tab goes from card to card, and Enter opens one (its click reaches the card). -->
+  <h4 class="task-title"><button type="button" class="task-card-open">{{ task.title | truncate:80 }}</button></h4>
 
   @if (task.description) {
     <p class="task-desc">{{ task.description | truncate:120 }}</p>
@@ -57,3 +65,20 @@
     }
   </div>
 </div>
+
+<ng-template #moveMenu>
+  <div class="tf-menu" cdkMenu>
+    @if (canMoveUp) {
+      <button type="button" class="tf-menu-item" cdkMenuItem (cdkMenuItemTriggered)="move.emit({ offset: -1 })">Subir</button>
+    }
+    @if (canMoveDown) {
+      <button type="button" class="tf-menu-item" cdkMenuItem (cdkMenuItemTriggered)="move.emit({ offset: 1 })">Bajar</button>
+    }
+    @if (canMoveUp || canMoveDown) {
+      <div class="tf-menu-separator" role="separator"></div>
+    }
+    @for (status of moveTargets; track status) {
+      <button type="button" class="tf-menu-item" cdkMenuItem (cdkMenuItemTriggered)="move.emit({ status })">Mover a {{ status | statusLabel }}</button>
+    }
+  </div>
+</ng-template>

@@ -5,6 +5,7 @@ import { KanbanFiltersComponent } from '../kanban-filters/kanban-filters.compone
 import { LoadErrorComponent } from '../../../../shared/components/load-error/load-error.component';
 import { StatusLabelPipe } from '../../../../shared/pipes/status-label.pipe';
 import { PriorityLabelPipe } from '../../../../shared/pipes/priority-label.pipe';
+import { TextOnPipe } from '../../../../shared/pipes/text-on.pipe';
 import { DateFormatPipe } from '../../../../shared/pipes/date-format.pipe';
 import { InitialsPipe } from '../../../../shared/pipes/initials.pipe';
 import { ITask, ITaskFilters, TASK_STATUS_ORDER, TaskPriority, TaskStatus } from '../../../../shared/interfaces/task.interface';
@@ -53,7 +54,7 @@ export const sortTasks = (tasks: ITask[], sort: ITaskSort): ITask[] => {
 @Component({
   selector: 'app-task-list',
   standalone: true,
-  imports: [KanbanFiltersComponent, LoadErrorComponent, StatusLabelPipe, PriorityLabelPipe, DateFormatPipe, InitialsPipe],
+  imports: [KanbanFiltersComponent, LoadErrorComponent, StatusLabelPipe, PriorityLabelPipe, TextOnPipe, DateFormatPipe, InitialsPipe],
   templateUrl: './task-list.component.html',
 })
 export class TaskListComponent {
