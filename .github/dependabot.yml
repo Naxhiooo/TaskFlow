@@ -1,5 +1,7 @@
 version: 2
 updates:
+  # In both npm directories, major versions are upgraded by hand, as migrations of their own. Security updates still
+  # arrive: Dependabot applies only `versions` ranges to them, never `update-types`.
   - package-ecosystem: npm
     directory: /backend
     schedule:
@@ -8,6 +10,9 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: npm
     directory: /frontend
@@ -19,13 +24,21 @@ updates:
         patterns: ['@angular/*', '@angular-devkit/*']
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
 
+  # Skip the Node lines that never get LTS. Up to Node 26, odd-numbered lines were not promoted to LTS (23 and 25 are
+  # the ones above our 22); from Node 27 on, every line becomes LTS (https://github.com/nodejs/Release).
   - package-ecosystem: docker
     directories: [/backend, /frontend]
     schedule:
       interval: monthly
+    ignore:
+      - dependency-name: node
+        versions: ['>= 23, < 24', '>= 25, < 26']
