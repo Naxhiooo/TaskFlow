@@ -1,4 +1,4 @@
-import { Component, Input, computed, signal } from '@angular/core';
+import { Component, Input, computed, signal, ChangeDetectionStrategy } from '@angular/core';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { LowerCasePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -16,6 +16,7 @@ import { ROLE_LABELS, can, outranks } from '../../../../shared/utils/permissions
   selector: 'app-member-list',
   standalone: true,
   imports: [ReactiveFormsModule, InitialsPipe, LowerCasePipe],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './member-list.component.html',
 })
 export class MemberListComponent {

@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, Output, inject } from '@angular/core';
+import { Component, EventEmitter, Input, Output, inject, ChangeDetectionStrategy } from '@angular/core';
 import { ReactiveFormsModule, FormBuilder } from '@angular/forms';
 import { DueFilter, ITaskFilters, TaskPriority } from '../../../../shared/interfaces/task.interface';
 import { IProjectMember } from '../../../../shared/interfaces/project.interface';
@@ -13,6 +13,7 @@ const toForm = (filters: ITaskFilters): FilterForm => ({
   selector: 'app-kanban-filters',
   standalone: true,
   imports: [ReactiveFormsModule],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './kanban-filters.component.html',
 })
 export class KanbanFiltersComponent {

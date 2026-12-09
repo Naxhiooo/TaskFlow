@@ -1,4 +1,4 @@
-import { Component, signal, HostListener } from '@angular/core';
+import { Component, signal, HostListener, ChangeDetectionStrategy } from '@angular/core';
 import { Router } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ToastService } from '../../../core/services/toast.service';
@@ -12,6 +12,7 @@ import { DateFormatPipe } from '../../pipes/date-format.pipe';
   selector: 'app-notification-bell',
   standalone: true,
   imports: [DateFormatPipe],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './notification-bell.component.html',
 })
 export class NotificationBellComponent {

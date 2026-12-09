@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, OnDestroy } from '@angular/core';
+import { Component, Input, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { ActivityService } from '../../services/activity.service';
 import { DateFormatPipe } from '../../../../shared/pipes/date-format.pipe';
 import { InitialsPipe } from '../../../../shared/pipes/initials.pipe';
@@ -20,6 +20,7 @@ const textList = (value: unknown): string[] =>
   imports: [DateFormatPipe, InitialsPipe, LoadErrorComponent],
   // Each feed keeps its own list: the project's and a task's history can be open at once.
   providers: [ActivityService],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './activity-feed.component.html',
 })
 export class ActivityFeedComponent implements OnInit, OnDestroy {

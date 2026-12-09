@@ -1,5 +1,6 @@
 import {
   Component, ElementRef, EventEmitter, Injector, Input, Output, afterNextRender, computed, effect, inject, model, signal, untracked,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { LiveAnnouncer } from '@angular/cdk/a11y';
@@ -82,6 +83,7 @@ const priorityLabel = new PriorityLabelPipe();
     KanbanFiltersComponent, LoadErrorComponent, StatusLabelPipe, PriorityLabelPipe, TextOnPipe, DateFormatPipe, InitialsPipe,
     CdkMenuTrigger, CdkMenu, CdkMenuItem,
   ],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './task-list.component.html',
 })
 export class TaskListComponent {

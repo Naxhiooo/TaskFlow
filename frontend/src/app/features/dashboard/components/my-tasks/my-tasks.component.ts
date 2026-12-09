@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, signal } from '@angular/core';
+import { Component, OnInit, computed, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TaskService } from '../../../projects/services/task.service';
 import { PriorityLabelPipe } from '../../../../shared/pipes/priority-label.pipe';
@@ -38,6 +38,7 @@ export const groupByDue = (tasks: IMyTask[], today = localToday()): IDueGroups =
   selector: 'app-my-tasks',
   standalone: true,
   imports: [RouterLink, PriorityLabelPipe, TextOnPipe, DateFormatPipe, LoadErrorComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './my-tasks.component.html',
 })
 export class MyTasksComponent implements OnInit {

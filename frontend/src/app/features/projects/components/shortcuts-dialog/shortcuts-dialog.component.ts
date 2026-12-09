@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import { DialogRef } from '@angular/cdk/dialog';
 import { KeyboardShortcutsService } from '../../services/keyboard-shortcuts.service';
 
@@ -6,6 +6,7 @@ import { KeyboardShortcutsService } from '../../services/keyboard-shortcuts.serv
 @Component({
   selector: 'app-shortcuts-dialog',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './shortcuts-dialog.component.html',
 })
 export class ShortcutsDialogComponent {

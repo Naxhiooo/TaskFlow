@@ -1,4 +1,4 @@
-import { Component, Output, EventEmitter, signal, computed } from '@angular/core';
+import { Component, Output, EventEmitter, signal, computed, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../../features/auth/services/auth.service';
 import { ProfileService } from '../../../features/profile/services/profile.service';
@@ -8,6 +8,7 @@ import { InitialsPipe } from '../../pipes/initials.pipe';
   selector: 'app-user-panel',
   standalone: true,
   imports: [FormsModule, InitialsPipe],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './user-panel.component.html',
 })
 export class UserPanelComponent {

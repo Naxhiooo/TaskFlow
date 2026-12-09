@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnInit, OnDestroy, Output, computed, signal } from '@angular/core';
+import { Component, EventEmitter, Input, OnInit, OnDestroy, Output, computed, signal, ChangeDetectionStrategy } from '@angular/core';
 import { IMemberWorkload, IWeeklyFlow, StatsService } from '../../services/stats.service';
 import { InitialsPipe } from '../../../../shared/pipes/initials.pipe';
 import { LoadErrorComponent } from '../../../../shared/components/load-error/load-error.component';
@@ -42,6 +42,7 @@ export const trendScale = (weeks: IWeeklyFlow[]): { max: number; ticks: number[]
   selector: 'app-project-stats',
   standalone: true,
   imports: [InitialsPipe, LoadErrorComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './project-stats.component.html',
 })
 export class ProjectStatsComponent implements OnInit, OnDestroy {

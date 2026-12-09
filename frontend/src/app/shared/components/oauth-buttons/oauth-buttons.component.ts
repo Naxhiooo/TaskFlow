@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../../environments/environment';
 import { IApiResponse } from '../../interfaces/api-response.interface';
@@ -14,6 +14,7 @@ const NONE: IOAuthProviders = { google: false, github: false };
 @Component({
   selector: 'app-oauth-buttons',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './oauth-buttons.component.html',
 })
 export class OAuthButtonsComponent {

@@ -1,4 +1,4 @@
-import { Component, signal, computed } from '@angular/core';
+import { Component, signal, computed, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../../auth/services/auth.service';
 import { ProfileService } from '../../services/profile.service';
@@ -11,6 +11,7 @@ import { NotificationSettingsComponent } from '../../components/notification-set
   selector: 'app-profile',
   standalone: true,
   imports: [FormsModule, InitialsPipe, NotificationSettingsComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './profile.component.html',
 })
 export class ProfileComponent {

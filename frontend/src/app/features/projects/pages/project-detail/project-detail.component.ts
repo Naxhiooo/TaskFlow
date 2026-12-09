@@ -1,4 +1,4 @@
-import { Component, OnInit, OnChanges, OnDestroy, Input, SimpleChanges, TemplateRef, ViewChild, HostListener, inject, signal } from '@angular/core';
+import { Component, OnInit, OnChanges, OnDestroy, Input, SimpleChanges, TemplateRef, ViewChild, HostListener, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { Dialog, DialogRef } from '@angular/cdk/dialog';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Subscription, skip } from 'rxjs';
@@ -33,6 +33,7 @@ const isTyping = (target: EventTarget | null): boolean =>
   selector: 'app-project-detail',
   standalone: true,
   imports: [RouterLink, KanbanBoardComponent, TaskListComponent, TaskModalComponent, MemberListComponent, ActivityFeedComponent, ProjectStatsComponent, LoadErrorComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './project-detail.component.html',
 })
 export class ProjectDetailComponent implements OnInit, OnChanges, OnDestroy {

@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter, OnInit, HostListener, ViewChild, ElementRef, Injector, afterNextRender, inject, signal } from '@angular/core';
+import { Component, Input, Output, EventEmitter, OnInit, HostListener, ViewChild, ElementRef, Injector, afterNextRender, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { SlicePipe } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -47,6 +47,7 @@ const draftFromTask = (task: ITask): TaskDraft => ({
   selector: 'app-task-modal',
   standalone: true,
   imports: [ReactiveFormsModule, TaskCommentsComponent, ActivityFeedComponent, SlicePipe, TextOnPipe],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './task-modal.component.html',
 })
 export class TaskModalComponent implements OnInit {
