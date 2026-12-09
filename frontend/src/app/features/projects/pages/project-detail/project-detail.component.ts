@@ -1,4 +1,5 @@
-import { Component, OnInit, OnChanges, OnDestroy, Input, SimpleChanges, signal } from '@angular/core';
+import { Component, OnInit, OnChanges, OnDestroy, Input, SimpleChanges, TemplateRef, ViewChild, HostListener, inject, signal } from '@angular/core';
+import { Dialog, DialogRef } from '@angular/cdk/dialog';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Subscription, skip } from 'rxjs';
 import { ProjectService } from '../../services/project.service';
@@ -12,11 +13,21 @@ import { TaskModalComponent } from '../../components/task-modal/task-modal.compo
 import { MemberListComponent } from '../../components/member-list/member-list.component';
 import { ActivityFeedComponent } from '../../components/activity-feed/activity-feed.component';
 import { ProjectStatsComponent } from '../../components/project-stats/project-stats.component';
+import { ShortcutsDialogComponent } from '../../components/shortcuts-dialog/shortcuts-dialog.component';
+import { KeyboardShortcutsService } from '../../services/keyboard-shortcuts.service';
 import { LoadErrorComponent } from '../../../../shared/components/load-error/load-error.component';
 import { ITask, ITaskFilters, TaskStatus } from '../../../../shared/interfaces/task.interface';
 import { IProjectMember } from '../../../../shared/interfaces/project.interface';
 
 type ProjectRole = 'OWNER' | 'ADMIN' | 'MEMBER';
+
+/** The backdrop of the page's dialogs (styles.scss); their panels are bottom sheets on phones. */
+const DIALOG_LOOK = { backdropClass: 'tf-dialog-backdrop' };
+
+/** Whether a key goes to a field (or to a menu or dialog), where it types or acts rather than being a shortcut. */
+const isTyping = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement
+  && (target.isContentEditable || !!target.closest('input, textarea, select, [contenteditable], .cdk-overlay-container'));
 
 @Component({
   selector: 'app-project-detail',
@@ -34,12 +45,18 @@ export class ProjectDetailComponent implements OnInit, OnChanges, OnDestroy {
   /** The filters of the board and the list, which share them; the stats can set them too. */
   readonly filters = signal<ITaskFilters>({});
 
-  // The task modal belongs to the page, for every view of the project. Each task opened gets a new modal
-  // (modalKey), since the modal reads its task once.
+  // The task modal belongs to the page, for every view of the project: a CDK dialog (role, focus trap and
+  // return, Escape) with the page's template, whose bindings stay live. Each task opened gets a new one, since the
+  // modal reads its task once.
   readonly modalOpen          = signal(false);
   readonly modalTask          = signal<ITask | null>(null);
   readonly modalDefaultStatus = signal<TaskStatus>('TODO');
-  readonly modalKey           = signal(0);
+
+  @ViewChild('taskModal', { static: true }) private taskModal!: TemplateRef<unknown>;
+  private taskDialog: DialogRef<unknown> | null = null;
+
+  private readonly dialog    = inject(Dialog);
+  readonly shortcuts         = inject(KeyboardShortcutsService);
 
   private subs = new Subscription();
   /** The project whose tasks are on the board, once they have loaded. */
@@ -76,6 +93,7 @@ export class ProjectDetailComponent implements OnInit, OnChanges, OnDestroy {
     this.subs.add(this.socket.onTaskCreated().subscribe((t) => { if (t.projectId === this.id) this.taskService.addFromSocket(t); }));
     this.subs.add(this.socket.onTaskUpdated().subscribe((t)  => this.taskService.updateFromSocket(t)));
     this.subs.add(this.socket.onTaskDeleted().subscribe((id) => this.taskService.removeFromSocket(id)));
+    this.subs.add(this.socket.onTaskPositions().subscribe((places) => this.taskService.applyPlaces(places)));
     // What changed while the connection was down never arrives: read the board again once it is back.
     this.subs.add(this.socket.onConnect().pipe(skip(connectedAlready ? 0 : 1))
       .subscribe(() => this.taskService.refresh(this.id).subscribe()));
@@ -125,9 +143,37 @@ export class ProjectDetailComponent implements OnInit, OnChanges, OnDestroy {
     this.showModal(null);
   }
 
+  /** The modal's own way out (Cancelar, ✕, saving): the same as Escape or a click outside it. */
   closeModal(): void {
-    this.hideModal();
-    this.setTaskParam(null);
+    this.taskDialog?.close();
+  }
+
+  openShortcuts(): void {
+    this.dialog.open(ShortcutsDialogComponent, {
+      ...DIALOG_LOOK, ariaLabelledBy: 'shortcuts-dialog-title', panelClass: ['tf-dialog-panel', 'tf-dialog-panel--small'],
+    });
+  }
+
+  /**
+   * N opens a new task and / goes to the search, on the board and the list; ? lists the shortcuts. None of them
+   * while typing in a field, with a dialog or menu open, with a modifier held, or once turned off.
+   */
+  @HostListener('document:keydown', ['$event'])
+  onShortcut(event: KeyboardEvent): void {
+    if (!this.shortcuts.enabled() || event.ctrlKey || event.metaKey || event.altKey || event.repeat || event.isComposing) return;
+    if (this.dialog.openDialogs.length || isTyping(event.target) || !this.projectService.selected()) return;
+
+    const onTasks = this.activeTab === 'board' || this.activeTab === 'list';
+    if (event.key === '?') {
+      this.openShortcuts();
+    } else if ((event.key === 'n' || event.key === 'N') && onTasks) {
+      this.newTask('TODO');
+    } else if (event.key === '/' && onTasks) {
+      document.getElementById('task-search')?.focus();
+    } else {
+      return;
+    }
+    event.preventDefault();   // the / would be typed in the search box it goes to
   }
 
   /** From the stats: the list of the tasks behind a figure (the overdue ones, for example). */
@@ -137,6 +183,7 @@ export class ProjectDetailComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.hideModal();
     this.socket.leaveProject(this.id);
     this.subs.unsubscribe();
   }
@@ -156,12 +203,33 @@ export class ProjectDetailComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   private showModal(task: ITask | null): void {
+    this.hideModal();
     this.modalTask.set(task);
-    this.modalKey.update((key) => key + 1);
     this.modalOpen.set(true);
+
+    // An open task starts on the dialog itself, which a screen reader announces by its title; a new one in its
+    // title field. Closing gives the focus back to what opened it (the card, the + button).
+    const ref = this.dialog.open(this.taskModal, {
+      ...DIALOG_LOOK,
+      ariaLabelledBy: 'task-modal-title',
+      autoFocus:      task ? 'dialog' : '#task-title',
+      panelClass:     ['tf-dialog-panel', 'tf-dialog-panel--large'],
+    });
+    this.taskDialog = ref;
+    ref.closed.subscribe(() => {
+      if (this.taskDialog !== ref) return;   // replaced by another task, or the page closed it
+      this.taskDialog = null;
+      this.modalOpen.set(false);
+      this.modalTask.set(null);
+      this.setTaskParam(null);
+    });
   }
 
+  /** Closes the modal without touching the address: another task or project takes its place. */
   private hideModal(): void {
+    const ref = this.taskDialog;
+    this.taskDialog = null;
+    ref?.close();
     this.modalOpen.set(false);
     this.modalTask.set(null);
   }

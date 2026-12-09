@@ -24,6 +24,11 @@ export const realtime = {
     getIo()?.to(room(projectId)).emit('task:deleted', taskId);
   },
 
+  /** A task moved into a column: the new position of each other task there that shifted. */
+  tasksReordered: (projectId: string, positions: Array<{ id: string; position: number }>): void => {
+    if (positions.length) getIo()?.to(room(projectId)).emit('task:positions', positions);
+  },
+
   /**
    * After a change that does not go through the task's own update (its labels, its comments, a member who
    * left): reads those tasks again and sends them. A failure is only logged, since the change is saved.
@@ -46,5 +51,10 @@ export const realtime = {
   /** The user is no longer a member: their open connections stop getting the project's changes. */
   removeFromProject: (projectId: string, userId: string): void => {
     getIo()?.in(`user:${userId}`).socketsLeave(room(projectId));
+  },
+
+  /** A deleted account: its open connections close, and with them every room they were in. */
+  disconnectUser: (userId: string): void => {
+    getIo()?.in(`user:${userId}`).disconnectSockets(true);
   },
 };

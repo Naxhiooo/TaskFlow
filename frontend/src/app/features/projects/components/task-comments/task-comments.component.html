@@ -21,10 +21,10 @@
               <span class="comment-date">{{ comment.createdAt | dateFormat:'relative' }}</span>
               @if (editingId() !== comment.id) {
                 @if (isOwn(comment)) {
-                  <button type="button" class="btn-icon" (click)="startEdit(comment)" title="Editar">✏️</button>
+                  <button type="button" class="btn-icon" (click)="startEdit(comment)" title="Editar" aria-label="Editar el comentario">✏️</button>
                 }
                 @if (canDelete(comment)) {
-                  <button type="button" class="btn-icon danger" (click)="delete(comment.id)" title="Eliminar">✕</button>
+                  <button type="button" class="btn-icon danger" (click)="delete(comment.id)" title="Eliminar" aria-label="Eliminar el comentario">✕</button>
                 }
               }
             </div>
@@ -34,9 +34,10 @@
                   class="comment-edit-textarea"
                   rows="2"
                   maxlength="5000"
+                  aria-label="Editar el comentario"
                   [value]="editContent()"
                   (input)="editContent.set($any($event.target).value)"
-                  (keydown.escape)="cancelEdit()"
+                  (keydown.escape)="cancelEdit(); $event.stopPropagation()"
                   (keydown.control.enter)="saveEdit(comment)"></textarea>
                 @if (editError()) {
                   <span class="field-error">{{ editError() }}</span>
@@ -49,7 +50,8 @@
                 </div>
               </div>
             } @else {
-              <p class="comment-content">{{ comment.content }}</p>
+              <!-- On one line: the paragraph keeps the text's spaces and line breaks, so the template adds none. -->
+              <p class="comment-content">@for (part of comment.content | linkify; track $index) {@if (part.href) {<a class="text-link" [href]="part.href" target="_blank" rel="noopener noreferrer">{{ part.text }}<span class="sr-only"> (se abre en otra pestaña)</span></a>} @else {<span>{{ part.text }}</span>}}</p>
             }
           </div>
         </div>
@@ -67,29 +69,40 @@
           #contentRef
           formControlName="content"
           maxlength="5000"
+          aria-label="Comentario"
           placeholder="Escribe un comentario... (@nombre para mencionar)"
           rows="2"
+          aria-autocomplete="list"
+          [attr.aria-controls]="mentionMembers().length ? 'mention-options' : null"
+          [attr.aria-activedescendant]="activeMentionId()"
           (input)="handleInput($event)"
-          (keydown.escape)="closeMention()"
+          (click)="handleInput($event)"
+          (blur)="closeMention()"
+          (keydown)="onMentionKeydown($event)"
           (keydown.control.enter)="submit()"></textarea>
 
-        @if (mentionOpen() && mentionMembers().length) {
-          <div class="mention-dropdown">
-            @for (m of mentionMembers(); track m.userId) {
-              <button
-                type="button"
+        @if (mentionMembers().length) {
+          <!-- The focus stays in the comment box: a press on an option must not take it (mousedown is prevented). -->
+          <ul id="mention-options" class="mention-dropdown" role="listbox" aria-label="Personas para mencionar">
+            @for (m of mentionMembers(); track m.userId; let i = $index) {
+              <li
                 class="mention-item"
-                (mousedown)="selectMention(m)">
+                role="option"
+                [id]="mentionOptionId(m)"
+                [class.mention-item--active]="i === mentionActive()"
+                [attr.aria-selected]="i === mentionActive()"
+                (mousedown)="$event.preventDefault(); selectMention(m)">
                 @if (m.user?.avatarUrl) {
-                  <img class="assignee-avatar assignee-avatar--photo" [src]="m.user!.avatarUrl" [alt]="m.user!.name" style="width:22px;height:22px" />
+                  <img class="assignee-avatar assignee-avatar--photo" [src]="m.user!.avatarUrl" alt="" style="width:22px;height:22px" />
                 } @else {
-                  <span class="assignee-avatar" style="width:22px;height:22px;font-size:10px">{{ m.user?.name | slice:0:1 }}</span>
+                  <span class="assignee-avatar" aria-hidden="true" style="width:22px;height:22px;font-size:10px">{{ m.user?.name | slice:0:1 }}</span>
                 }
                 <span>{{ m.user?.name }}</span>
-              </button>
+              </li>
             }
-          </div>
+          </ul>
         }
+        <span class="sr-only" aria-live="polite">{{ mentionStatus() }}</span>
       </div>
       <button
         type="submit"

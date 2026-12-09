@@ -123,4 +123,16 @@ describe('validateEnv', () => {
       warnings: ['SMTP_USER, SMTP_PASS have the example values from .env.example: no email would be sent.'],
     });
   });
+
+  it('warns about an SMTP server without credentials, unless it runs on this machine (Mailpit, a local relay)', () => {
+    const noAccount = { ...base, SMTP_USER: '', SMTP_PASS: '' };
+    const warning = 'SMTP_USER or SMTP_PASS is empty: verification and invitation emails will fail unless the SMTP server needs no sign-in.';
+
+    expect(validateEnv({ ...noAccount, SMTP_HOST: 'smtp.gmail.com' }).warnings).toEqual([warning]);
+    // Without SMTP_HOST, the default: smtp.gmail.com.
+    expect(validateEnv(noAccount).warnings).toEqual([warning]);
+    for (const host of ['127.0.0.1', 'localhost', '::1']) {
+      expect(validateEnv({ ...noAccount, SMTP_HOST: host, SMTP_PORT: '1025' })).toEqual({ errors: [], warnings: [] });
+    }
+  });
 });

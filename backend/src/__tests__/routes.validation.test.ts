@@ -16,6 +16,8 @@ import authRoutes, { oauthCallback, oauthError } from '../routes/auth.routes';
 import { env } from '../config/env.config';
 import userRoutes from '../routes/user.routes';
 import projectRoutes from '../routes/project.routes';
+import activityRoutes from '../routes/activity.routes';
+import { activityController } from '../controllers/activity.controller';
 import { avatarUpload, serveUploads } from '../config/upload.config';
 import { AppError } from '../middlewares/error.middleware';
 
@@ -49,7 +51,10 @@ jest.mock('../controllers/auth.controller', () => {
 jest.mock('../controllers/user.controller', () => {
   const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
   return {
-    userController: { getMe: ok(), updateMe: ok(), changePassword: ok(), getNotificationPreferences: ok(), updateNotificationPreferences: ok() },
+    userController: {
+      getMe: ok(), updateMe: ok(), changePassword: ok(), getNotificationPreferences: ok(), updateNotificationPreferences: ok(),
+      deleteMe: ok(),
+    },
   };
 });
 jest.mock('../controllers/project.controller', () => {
@@ -61,6 +66,10 @@ jest.mock('../controllers/project.controller', () => {
       acceptInvitation: ok(), declineInvitation: ok(), acceptInvitationById: ok(), declineInvitationById: ok(),
     },
   };
+});
+jest.mock('../controllers/activity.controller', () => {
+  const ok = () => jest.fn((req: MockReq, res: MockRes) => res.status(200).json({ body: req.body }));
+  return { activityController: { getByProject: ok(), exportCsv: ok() } };
 });
 
 const PROJECT = '11111111-1111-4111-8111-111111111111';
@@ -79,6 +88,7 @@ beforeAll(async () => {
   app.use('/auth', authRoutes);
   app.use('/users', userRoutes);
   app.use('/projects', projectRoutes);
+  app.use('/projects/:projectId/activity', activityRoutes);
   app.post('/upload', avatarUpload, (req: Request, res: Response) => { res.json({ file: !!req.file }); });
   app.use('/uploads', serveUploads(uploadsDir));
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
@@ -260,6 +270,22 @@ describe('user routes', () => {
     expect(res.status).toBe(422);
     expect(userController.changePassword).not.toHaveBeenCalled();
   });
+
+  it.each([[{ password: 'clave', userId: 'otro' }], [{ password: 123 }], [{ email: ['ana@test.dev'] }], [{ password: 'x'.repeat(201) }]])(
+    'DELETE /users/me refuses %j',
+    async (body) => {
+      const res = await json('DELETE', '/users/me', body);
+
+      expect(res.status).toBe(422);
+      expect(userController.deleteMe).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([[{ password: 'mi clave' }], [{ email: 'ana@test.dev' }]])('DELETE /users/me passes %j on to be checked', async (body) => {
+    const res = await json('DELETE', '/users/me', body);
+
+    expect(res.status).toBe(200);
+  });
 });
 
 describe('project routes', () => {
@@ -301,6 +327,20 @@ describe('project routes', () => {
     const res = await json('POST', '/projects', { name: 'Web\n<a href="https://evil.example">' });
 
     expect(res.status).toBe(422);
+  });
+});
+
+describe('activity routes', () => {
+  beforeEach(() => (prisma.projectMember.findUnique as jest.Mock).mockResolvedValue({ role: 'MEMBER' }));
+
+  it('reads the history of one task when asked, by its ID only', async () => {
+    expect((await send('GET', `/projects/${PROJECT}/activity`)).status).toBe(200);
+    expect((await send('GET', `/projects/${PROJECT}/activity?entityId=${PROJECT}`)).status).toBe(200);
+    expect(activityController.getByProject).toHaveBeenCalledTimes(2);
+
+    expect((await send('GET', `/projects/${PROJECT}/activity?entityId=x`)).status).toBe(422);
+    expect((await send('GET', `/projects/${PROJECT}/activity?entityId=${PROJECT}&entityId=${PROJECT}`)).status).toBe(422);
+    expect(activityController.getByProject).toHaveBeenCalledTimes(2);
   });
 });
 

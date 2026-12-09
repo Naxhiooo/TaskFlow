@@ -8,12 +8,11 @@ import { ThemeService } from '../../core/services/theme.service';
 import { InitialsPipe } from '../../shared/pipes/initials.pipe';
 import { ToastComponent } from '../../shared/components/toast/toast.component';
 import { NotificationBellComponent } from '../../shared/components/notification-bell/notification-bell.component';
-import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog/confirm-dialog.component';
 
 @Component({
   selector: 'app-main-layout',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, InitialsPipe, ToastComponent, NotificationBellComponent, ConfirmDialogComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, InitialsPipe, ToastComponent, NotificationBellComponent],
   templateUrl: './main-layout.component.html',
 })
 export class MainLayoutComponent implements OnInit, OnDestroy {

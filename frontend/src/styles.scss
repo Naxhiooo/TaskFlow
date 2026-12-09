@@ -1,16 +1,22 @@
 /* -- Variables ---------------------------------------- */
+/* Text keeps a contrast of at least 4.5:1 (WCAG AA) in both themes: white on the fills (primary, danger), and the
+   *-text colors, one per theme, for text in those colors on the page and the cards. */
 :root {
-  --color-primary:       #6366f1;
+  --color-primary:       #5558e3;
   --color-primary-hover: #4f46e5;
+  --color-primary-text:  #818cf8;
   --color-bg:            #0f172a;
   --color-bg-card:       #1e293b;
   --color-bg-sidebar:    #0f172a;
   --color-border:        #334155;
   --color-text:          #f1f5f9;
   --color-text-muted:    #94a3b8;
-  --color-danger:        #ef4444;
+  --color-danger:        #dc2626;
+  --color-danger-text:   #f87171;
   --color-success:       #10b981;
+  --color-success-text:  #10b981;
   --color-warning:       #f59e0b;
+  --color-warning-text:  #f59e0b;
   --radius:              8px;
   --radius-sm:           6px;
   --radius-lg:           12px;
@@ -25,14 +31,18 @@
   --color-bg-sidebar:    #ffffff;
   --color-border:        #e2e8f0;
   --color-text:          #0f172a;
-  --color-text-muted:    #64748b;
+  --color-text-muted:    #556274;
+  --color-primary-text:  #4f46e5;
+  --color-danger-text:   #b91c1c;
+  --color-success-text:  #047857;
+  --color-warning-text:  #b45309;
   --shadow:              0 4px 6px -1px rgba(0,0,0,.08);
 }
 
 /* -- Reset -------------------------------------------- */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; font-family: 'Inter', -apple-system, sans-serif; background: var(--color-bg); color: var(--color-text); font-size: 14px; line-height: 1.5; }
-a { color: var(--color-primary); text-decoration: none; }
+a { color: var(--color-primary-text); text-decoration: none; }
 button { cursor: pointer; font-family: inherit; }
 input, textarea, select { font-family: inherit; font-size: inherit; }
 ul { list-style: none; }
@@ -101,10 +111,10 @@ ul { list-style: none; }
 .sidebar-nav { flex: 1; padding: 0 10px; display: flex; flex-direction: column; gap: 4px; }
 .nav-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius); color: var(--color-text-muted); transition: all .15s; }
 .nav-item:hover, .nav-item.active { background: var(--color-bg-card); color: var(--color-text); }
-.nav-item.active { color: var(--color-primary); }
+.nav-item.active { color: var(--color-primary-text); }
 .sidebar-footer { padding: 12px 14px; border-top: 1px solid var(--color-border); display: flex; align-items: center; gap: 8px; }
 .btn-logout-icon { background: none; border: none; color: var(--color-text-muted); font-size: 16px; padding: 6px 8px; border-radius: var(--radius); cursor: pointer; transition: background .15s, color .15s; }
-.btn-logout-icon:hover { background: var(--color-bg-card); color: var(--color-danger); }
+.btn-logout-icon:hover { background: var(--color-bg-card); color: var(--color-danger-text); }
 .user-info { display: flex; align-items: center; gap: 10px; overflow: hidden; color: inherit; border-radius: var(--radius); padding: 4px; flex: 1; min-width: 0; }
 .user-info:hover { background: rgba(255,255,255,.06); }
 .user-avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--color-primary); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; flex-shrink: 0; }
@@ -159,7 +169,7 @@ ul { list-style: none; }
 .btn-logout:hover { background: var(--color-bg-card); color: var(--color-text); }
 .btn-icon { background: none; border: none; color: var(--color-text-muted); padding: 4px; border-radius: 4px; cursor: pointer; opacity: .7; transition: opacity .15s, color .15s; font-size: 13px; }
 .btn-icon:hover { opacity: 1; }
-.btn-icon.danger:hover { color: var(--color-danger); }
+.btn-icon.danger:hover { color: var(--color-danger-text); }
 
 /* -- Auth --------------------------------------------- */
 .auth-wrapper { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; gap: 24px; }
@@ -172,7 +182,7 @@ ul { list-style: none; }
 .check-email-hint { color: var(--color-text-muted); font-size: 13px; text-align: center; line-height: 1.6; margin-top: -12px; margin-bottom: 24px; }
 .check-email-resend { display: flex; flex-direction: column; gap: 12px; }
 .forgot-link { display: inline-block; margin-top: 8px; font-size: 13px; color: var(--color-text-muted); }
-.forgot-link:hover { color: var(--color-primary); }
+.forgot-link:hover { color: var(--color-primary-text); }
 .join-wrapper { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; text-align: center; padding: 32px; }
 .join-icon { font-size: 56px; margin-bottom: 16px; }
 .join-title { font-size: 24px; font-weight: 700; margin-bottom: 8px; }
@@ -195,7 +205,7 @@ ul { list-style: none; }
 .form-group input, .form-group textarea, .form-group select { background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius); padding: 10px 12px; color: var(--color-text); transition: border-color .15s; }
 .form-group input:focus, .form-group textarea:focus { outline: none; border-color: var(--color-primary); }
 .form-group input.input-error, .form-group textarea.input-error { border-color: var(--color-danger); }
-.field-error { font-size: 12px; color: var(--color-danger); margin-top: 2px; }
+.field-error { font-size: 12px; color: var(--color-danger-text); margin-top: 2px; }
 
 /* -- Spinner ------------------------------------------ */
 .spinner { width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.3); border-top-color: white; border-radius: 50%; animation: spin .6s linear infinite; display: inline-block; }
@@ -244,7 +254,7 @@ ul { list-style: none; }
 /* -- Stats -------------------------------------------- */
 .stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; margin-bottom: 32px; }
 .stat-card { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 20px; }
-.stat-number { display: block; font-size: 32px; font-weight: 700; color: var(--color-primary); }
+.stat-number { display: block; font-size: 32px; font-weight: 700; color: var(--color-primary-text); }
 .stat-label { font-size: 13px; color: var(--color-text-muted); }
 
 /* -- Section ------------------------------------------ */
@@ -259,6 +269,23 @@ ul { list-style: none; }
 .modal-body { flex: 1; overflow-y: auto; padding: 24px; }
 .modal-footer { flex-shrink: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 16px 24px; border-top: 1px solid var(--color-border); }
 .modal-footer-actions { display: flex; gap: 10px; margin-left: auto; }
+
+/* -- Dialogs (@angular/cdk/dialog) ------------------------------------
+   The overlay places the panel and traps the focus; the .modal inside is what shows. Phones get a bottom sheet. */
+.tf-dialog-backdrop { background: rgba(0,0,0,.6); backdrop-filter: blur(4px); }
+.tf-dialog-panel { width: min(480px, calc(100vw - 32px)); }
+.tf-dialog-panel--large { width: min(580px, calc(100vw - 32px)); }
+.tf-dialog-panel--small { width: min(400px, calc(100vw - 32px)); }
+.tf-dialog-panel .modal { max-width: none; }
+.tf-dialog-panel .cdk-dialog-container { outline: none; }   /* focused itself when a task opens */
+.shortcuts-switch { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+.shortcuts-list { display: flex; flex-direction: column; gap: 10px; margin: 0; }
+.shortcuts-list > div { display: flex; justify-content: space-between; gap: 16px; font-size: 13px; }
+.shortcuts-list dt { flex-shrink: 0; color: var(--color-text-muted); }
+.shortcuts-list dd { margin: 0; text-align: right; }
+kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px solid var(--color-border); border-bottom-width: 2px; border-radius: 4px; background: var(--color-bg); color: var(--color-text); font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1.5; text-align: center; }
+.btn-shortcuts { align-self: center; padding: 6px 12px; font-size: 13px; flex-shrink: 0; }
+@media (hover: none) { .btn-shortcuts { display: none; } }   /* touch screens: no keyboard to use them */
 
 /* -- Kanban ------------------------------------------- */
 .kanban-board { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 12px; min-height: 60vh; }
@@ -280,13 +307,28 @@ ul { list-style: none; }
 .task-card { background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius); padding: 12px; cursor: pointer; transition: all .15s; animation: cardEnter .2s ease both; }
 .task-card:hover { border-color: var(--color-primary); transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,.2); }
 .task-card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.task-card-header-end { display: flex; align-items: center; gap: 6px; }
+/* The title is the card's button (Tab, Enter); the card shows its focus. */
+.task-card-open { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.task-card-open:focus-visible { outline: none; }
+.task-card:has(.task-card-open:focus-visible) { border-color: var(--color-primary); box-shadow: 0 0 0 2px var(--color-primary); }
+.task-card-move { background: none; border: 1px solid transparent; border-radius: 4px; color: var(--color-text-muted); font-size: 14px; line-height: 1; padding: 2px 6px; cursor: pointer; }
+.task-card-move:hover, .task-card-move[aria-expanded="true"] { color: var(--color-text); border-color: var(--color-border); background: var(--color-bg-card); }
+.task-card-move:focus-visible { color: var(--color-text); outline: 2px solid var(--color-primary); outline-offset: 1px; }
+
+/* -- Menus (@angular/cdk/menu) ------------------------------------------ */
+.tf-menu { display: flex; flex-direction: column; min-width: 180px; padding: 4px; background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.tf-menu-item { background: none; border: 0; border-radius: var(--radius-sm); color: var(--color-text); font-size: 13px; padding: 8px 10px; text-align: left; cursor: pointer; }
+.tf-menu-item:hover, .tf-menu-item:focus { background: rgba(148, 163, 184, .14); outline: none; }
+.tf-menu-item:focus-visible { box-shadow: inset 0 0 0 2px var(--color-primary); }
+.tf-menu-separator { height: 1px; margin: 4px 2px; background: var(--color-border); }
 .priority-badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 10px; color: white; }
 .comment-count { font-size: 11px; color: var(--color-text-muted); }
 .task-title { font-size: 13px; font-weight: 500; margin-bottom: 4px; line-height: 1.4; }
 .task-desc { font-size: 12px; color: var(--color-text-muted); line-height: 1.4; margin-bottom: 10px; }
 .task-card-footer { display: flex; justify-content: space-between; align-items: center; }
 .due-date { font-size: 11px; color: var(--color-text-muted); }
-.due-date--overdue { color: var(--color-danger) !important; font-weight: 600; }
+.due-date--overdue { color: var(--color-danger-text) !important; font-weight: 600; }
 /* Stacked assignee avatars on task card */
 .assignee-stack { display: flex; align-items: center; }
 .assignee-avatar {
@@ -362,7 +404,7 @@ ul { list-style: none; }
 .member-email { display: block; font-size: 12px; color: var(--color-text-muted); }
 .member-role { font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 10px; background: var(--color-bg); }
 .role--owner { color: #fbbf24; }
-.role--admin { color: var(--color-primary); }
+.role--admin { color: var(--color-primary-text); }
 .role--member { color: var(--color-text-muted); }
 .role--pending { color: #64748b; }
 .member-item--pending { opacity: .7; border-style: dashed; }
@@ -376,7 +418,7 @@ ul { list-style: none; }
 .member-avatar--pending { background: var(--color-border); color: var(--color-text-muted); }
 .invite-feedback { font-size: 13px; margin: -16px 0 16px; }
 .invite-feedback--error   { color: #fca5a5; }
-.invite-feedback--success { color: var(--color-success); }
+.invite-feedback--success { color: var(--color-success-text); }
 
 /* -- Notification Bell -------------------------------- */
 .notif-bell-wrapper { position: relative; }
@@ -404,7 +446,7 @@ ul { list-style: none; }
   padding: 12px 16px; border-bottom: 1px solid var(--color-border);
   font-weight: 600; font-size: 13px;
 }
-.notif-mark-all { background: none; border: none; color: var(--color-primary); font-size: 12px; cursor: pointer; }
+.notif-mark-all { background: none; border: none; color: var(--color-primary-text); font-size: 12px; cursor: pointer; }
 .notif-mark-all:hover { text-decoration: underline; }
 .notif-list { max-height: 360px; overflow-y: auto; }
 .notif-item {
@@ -467,7 +509,7 @@ ul { list-style: none; }
 /* -- Kanban add button -------------------------------- */
 .column-header-actions { display: flex; align-items: center; gap: 6px; }
 .btn-add-task { background: none; border: none; color: var(--color-text-muted); font-size: 18px; line-height: 1; padding: 0 4px; border-radius: 4px; }
-.btn-add-task:hover { color: var(--color-primary); background: rgba(99,102,241,.1); }
+.btn-add-task:hover { color: var(--color-primary-text); background: rgba(99,102,241,.1); }
 
 /* -- Profile page ------------------------------------- */
 .profile-layout { max-width: 560px; display: flex; flex-direction: column; gap: 24px; }
@@ -494,11 +536,14 @@ ul { list-style: none; }
 .profile-file-input { display: none; }
 .profile-avatar-hint { font-size: 12px; color: var(--color-text-muted); margin-bottom: 4px; }
 .profile-clear-btn { font-size: 12px; color: var(--color-text-muted); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; }
-.profile-clear-btn:hover { color: var(--color-danger); }
+.profile-clear-btn:hover { color: var(--color-danger-text); }
 .form-input--readonly { opacity: .5; cursor: not-allowed; }
 .form-hint { font-size: 12px; color: var(--color-text-muted); margin-top: 4px; display: block; }
-.form-hint--error { color: var(--color-danger); }
-.profile-feedback { font-size: 13px; color: var(--color-danger); margin: 0; }
+.form-hint--error { color: var(--color-danger-text); }
+.profile-section--danger { border-color: var(--color-danger); }
+.profile-section--danger .profile-section-title { color: var(--color-danger-text); }
+.profile-delete-text { font-size: 13px; line-height: 1.6; color: var(--color-text-muted); margin: 0; }
+.profile-feedback { font-size: 13px; color: var(--color-danger-text); margin: 0; }
 .profile-feedback--ok { color: #10b981; }
 .profile-actions { display: flex; justify-content: flex-end; }
 
@@ -521,6 +566,12 @@ ul { list-style: none; }
 .comment-author { font-size: 13px; font-weight: 600; }
 .comment-date { font-size: 11px; color: var(--color-text-muted); }
 .comment-content { font-size: 13px; line-height: 1.5; color: var(--color-text); white-space: pre-wrap; word-break: break-word; }
+/* Web addresses in a comment or a description: underlined, not told apart by their color alone. */
+.text-link { text-decoration: underline; overflow-wrap: anywhere; }
+.text-link:hover { text-decoration-thickness: 2px; }
+.description-links { margin-top: 8px; font-size: 13px; }
+.description-links-title { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--color-text-muted); }
+.description-links ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
 .comment-form { display: flex; gap: 10px; align-items: flex-start; margin-top: 4px; }
 .comment-input-wrapper { flex: 1; display: flex; flex-direction: column; gap: 8px; }
 .comment-input-wrapper textarea { background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius); padding: 10px 12px; color: var(--color-text); resize: none; }
@@ -554,7 +605,7 @@ ul { list-style: none; }
 .filter-icon { color: var(--color-text-muted); font-size: 13px; }
 .filter-select { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius); padding: 9px 12px; color: var(--color-text); font-size: 13px; }
 .btn-clear-filters { background: none; border: 1px solid var(--color-border); border-radius: var(--radius); padding: 8px 12px; color: var(--color-text-muted); font-size: 13px; white-space: nowrap; }
-.btn-clear-filters:hover { border-color: var(--color-danger); color: var(--color-danger); }
+.btn-clear-filters:hover { border-color: var(--color-danger); color: var(--color-danger-text); }
 
 /* -- States ------------------------------------------- */
 .loading-state { text-align: center; padding: 48px; color: var(--color-text-muted); }
@@ -569,11 +620,11 @@ ul { list-style: none; }
 .label-selector { display: flex; flex-wrap: wrap; gap: 6px; }
 .label-chip {
   font-size: 12px; font-weight: 500; padding: 4px 12px; border-radius: 12px;
-  border: 1.5px solid; cursor: pointer; transition: all .15s; background: transparent;
+  border: 1.5px solid; cursor: pointer; transition: all .15s; background: transparent; color: var(--color-text);
 }
 .label-chip--selected { font-weight: 600; }
 .label-chip--add { border-color: var(--color-border); color: var(--color-text-muted); }
-.label-chip--add:hover { border-color: var(--color-primary); color: var(--color-primary); }
+.label-chip--add:hover { border-color: var(--color-primary); color: var(--color-primary-text); }
 
 .new-label-form { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius); }
 .new-label-form input { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 6px 10px; color: var(--color-text); font-size: 13px; }
@@ -670,7 +721,7 @@ ul { list-style: none; }
   cursor: pointer; display: flex; align-items: center; gap: 8px;
   transition: border-color .15s, color .15s;
 }
-.af-load-more:hover:not(:disabled) { border-color: var(--color-primary); color: var(--color-primary); }
+.af-load-more:hover:not(:disabled) { border-color: var(--color-primary); color: var(--color-primary-text); }
 .af-load-more:disabled { opacity: .5; cursor: default; }
 
 /* -- Activity status transition pills ---------------------- */
@@ -686,9 +737,18 @@ ul { list-style: none; }
 .af-status-pill--purple { background: rgba(139,92,246,.15);  color: #a78bfa; }
 .af-status-pill--green  { background: rgba(16,185,129,.15);  color: #34d399; }
 .af-status-pill--red    { background: rgba(239,68,68,.15);   color: #f87171; }
+.af-pill-removed        { text-decoration: line-through; }
+
+/* The start of a comment, or of a new description, under its entry */
+.af-quote {
+  display: block; margin-left: 28px; padding: 2px 10px;
+  border-left: 2px solid var(--color-border);
+  font-size: 12px; line-height: 1.5; color: var(--color-text-muted);
+  white-space: pre-line; overflow-wrap: anywhere;
+}
 
 /* -- Notification load more -------------------------------- */
-.notif-load-more { width: 100%; background: none; border: none; border-top: 1px solid var(--color-border); padding: 10px; font-size: 13px; color: var(--color-primary); cursor: pointer; transition: background .15s; }
+.notif-load-more { width: 100%; background: none; border: none; border-top: 1px solid var(--color-border); padding: 10px; font-size: 13px; color: var(--color-primary-text); cursor: pointer; transition: background .15s; }
 .notif-load-more:hover:not(:disabled) { background: var(--color-bg-card); }
 .notif-load-more:disabled { opacity: .6; cursor: default; }
 
@@ -744,8 +804,29 @@ ul { list-style: none; }
 /* -- Light mode: color swatch active border -------------------- */
 [data-theme="light"] .color-swatch--active { border-color: #475569; }
 
+/* The activity's pills and icons, in the darker shade of each color on the light theme. */
+[data-theme="light"] .af-status-pill--gray   { color: #4b5563; }
+[data-theme="light"] .af-status-pill--indigo { color: #4338ca; }
+[data-theme="light"] .af-status-pill--amber  { color: #92400e; }
+[data-theme="light"] .af-status-pill--purple { color: #6d28d9; }
+[data-theme="light"] .af-status-pill--green  { color: #047857; }
+[data-theme="light"] .af-status-pill--red    { color: #b91c1c; }
+[data-theme="light"] .af-icon--indigo { color: #4f46e5; }
+[data-theme="light"] .af-icon--purple { color: #7e22ce; }
+[data-theme="light"] .af-icon--teal   { color: #0f766e; }
+[data-theme="light"] .af-icon--amber  { color: #b45309; }
+
 /* -- Activity toolbar -------------------------------------- */
 .af-toolbar { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+
+/* -- A task's history, in its modal ------------------------ */
+.task-history-toggle {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: none; border: none; padding: 0; cursor: pointer;
+  font-size: 14px; font-weight: 600; color: var(--color-text);
+}
+.task-history-toggle:hover { color: var(--color-primary-text); }
+.task-history-feed { margin-top: 12px; max-height: 320px; overflow-y: auto; }
 
 /* -- btn-xs ------------------------------------------------ */
 .btn-xs { padding: 2px 8px; font-size: 11px; border-radius: var(--radius-sm); }
@@ -755,11 +836,16 @@ ul { list-style: none; }
 
 /* -- Label chip wrap & actions ----------------------------- */
 .label-chip-wrap { position: relative; display: inline-flex; align-items: center; gap: 2px; }
+/* Hidden with opacity, not display: none, so they stay focusable: on its way from the chip to «Editar»
+   the focus leaves the chip for an instant, and with display: none Chrome would drop it on the page. */
 .label-chip-actions {
-  display: none; position: absolute; top: -6px; right: -36px;
+  display: flex; position: absolute; top: -6px; right: -36px;
   flex-direction: row; gap: 2px; z-index: 5;
+  opacity: 0; pointer-events: none;
 }
-.label-chip-wrap:hover .label-chip-actions { display: flex; }
+/* Shown on hover and on keyboard focus (not after a click: they would cover the next chip). */
+.label-chip-wrap:hover .label-chip-actions,
+.label-chip-wrap:has(:focus-visible) .label-chip-actions { opacity: 1; pointer-events: auto; }
 .label-action-btn {
   background: var(--color-bg-card); border: 1px solid var(--color-border);
   border-radius: var(--radius-sm); padding: 1px 5px; font-size: 10px;
@@ -767,7 +853,7 @@ ul { list-style: none; }
   transition: color .15s, border-color .15s;
 }
 .label-action-btn:hover { color: var(--color-text); border-color: var(--color-primary); }
-.label-action-btn--danger:hover { color: var(--color-danger); border-color: var(--color-danger); }
+.label-action-btn--danger:hover { color: var(--color-danger-text); border-color: var(--color-danger); }
 
 /* -- Label inline edit ------------------------------------- */
 .label-edit-inline {
@@ -788,7 +874,7 @@ ul { list-style: none; }
 /* -- @mention dropdown ------------------------------------- */
 .mention-wrap { position: relative; width: 100%; }
 .mention-dropdown {
-  position: absolute; bottom: 100%; left: 0; right: 0; margin-bottom: 4px;
+  position: absolute; bottom: 100%; left: 0; right: 0; margin: 0 0 4px; padding: 0; list-style: none;
   background: var(--color-bg-card); border: 1px solid var(--color-border);
   border-radius: var(--radius); box-shadow: var(--shadow);
   max-height: 180px; overflow-y: auto; z-index: 50;
@@ -799,7 +885,7 @@ ul { list-style: none; }
   cursor: pointer; width: 100%; text-align: left;
   transition: background .12s;
 }
-.mention-item:hover { background: rgba(99,102,241,.12); color: var(--color-primary); }
+.mention-item:hover, .mention-item--active { background: rgba(99,102,241,.12); color: var(--color-primary-text); }
 
 /* -- Project stats ----------------------------------------- */
 .stats-loading { color: var(--color-text-muted); font-size: 13px; padding: 24px 0; }
@@ -816,8 +902,8 @@ ul { list-style: none; }
 }
 .stats-kpi-value { font-size: 32px; font-weight: 700; line-height: 1; }
 .stats-kpi-label { font-size: 12px; color: var(--color-text-muted); font-weight: 500; }
-.stats-kpi-value--danger { color: var(--color-danger); }
-.stats-kpi-hint { font-size: 11px; color: var(--color-primary); margin-top: 2px; }
+.stats-kpi-value--danger { color: var(--color-danger-text); }
+.stats-kpi-hint { font-size: 11px; color: var(--color-primary-text); margin-top: 2px; }
 button.stats-kpi--link { font: inherit; color: inherit; text-align: left; cursor: pointer; transition: border-color .15s; }
 button.stats-kpi--link:hover:not(:disabled), button.stats-kpi--link:focus-visible { border-color: var(--color-primary); }
 button.stats-kpi--link:disabled { cursor: default; }
@@ -862,7 +948,7 @@ button.stats-kpi--link:disabled { cursor: default; }
 .trend-table td:not(:first-child), .trend-table th:not(:first-child) { text-align: right; }
 .workload-overdue {
   background: none; border: none; padding: 0; font-size: 12px; font-weight: 600; white-space: nowrap;
-  color: var(--color-danger); cursor: pointer;
+  color: var(--color-danger-text); cursor: pointer;
 }
 .workload-overdue:hover { text-decoration: underline; }
 
@@ -884,13 +970,29 @@ button.stats-kpi--link:disabled { cursor: default; }
 .task-list-sort-icon { font-size: 10px; margin-left: 2px; }
 .task-list-main { min-width: 220px; }
 .task-list-title { background: none; border: none; padding: 0; font: inherit; font-weight: 600; color: var(--color-text); text-align: left; cursor: pointer; }
-.task-list-title:hover { color: var(--color-primary); text-decoration: underline; }
+.task-list-title:hover { color: var(--color-primary-text); text-decoration: underline; }
 .task-list-main .task-labels { margin-top: 6px; }
 .task-list-status { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .task-list-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 .task-list-due { white-space: nowrap; }
 .task-list-muted { color: var(--color-text-muted); }
 .task-list-empty { text-align: center; color: var(--color-text-muted); padding: 32px 14px !important; }
+
+/* Several tasks of the list chosen at once, and the bar that changes them all. */
+.task-list-check { width: 36px; padding-right: 0 !important; }
+.task-list-check input { width: 16px; height: 16px; margin: 0; vertical-align: middle; accent-color: var(--color-primary); cursor: pointer; }
+.task-list-check input:disabled { opacity: .35; cursor: not-allowed; }
+.task-list tbody tr.task-list-row--chosen { background: rgba(99, 102, 241, .1); }
+.task-bulk-bar {
+  position: sticky; top: 8px; z-index: 3;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin-bottom: 12px; padding: 8px 12px;
+  background: var(--color-bg-card); border: 1px solid var(--color-primary); border-radius: var(--radius-lg); box-shadow: var(--shadow);
+}
+.task-bulk-bar .btn-sm { align-self: auto; }
+.task-bulk-bar .btn:disabled { opacity: .5; cursor: not-allowed; }
+.task-bulk-count { font-size: 13px; font-weight: 600; margin-right: 4px; }
+.task-bulk-clear { margin-left: auto; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
 /* Dashboard: my tasks */
@@ -898,7 +1000,7 @@ button.stats-kpi--link:disabled { cursor: default; }
 .my-tasks-group { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 16px; min-width: 0; }
 .my-tasks-group--overdue { border-color: var(--color-danger); }
 .my-tasks-group-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; margin-bottom: 10px; }
-.my-tasks-group--overdue .my-tasks-group-title { color: var(--color-danger); }
+.my-tasks-group--overdue .my-tasks-group-title { color: var(--color-danger-text); }
 .my-tasks-count { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--color-text-muted); }
 .my-tasks-list { list-style: none; display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow-y: auto; }
 .my-task { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: var(--radius); color: var(--color-text); text-decoration: none; transition: background .15s; }
@@ -1010,6 +1112,9 @@ button.stats-kpi--link:disabled { cursor: default; }
 
   /* -- Modal: bottom sheet -------------------------------- */
   .modal-overlay { align-items: flex-end; padding: 0; }
+  /* The CDK centres its dialogs with inline styles: a sheet needs them overridden. */
+  .cdk-global-overlay-wrapper:has(> .tf-dialog-panel) { align-items: flex-end !important; }
+  .tf-dialog-panel, .tf-dialog-panel--large, .tf-dialog-panel--small { width: 100%; }
   .modal, .modal--large {
     max-width: 100%;
     width: 100%;

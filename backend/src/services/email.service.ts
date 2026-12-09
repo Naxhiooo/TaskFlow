@@ -1,15 +1,25 @@
 import nodemailer from 'nodemailer';
+import SMTPTransport from 'nodemailer/lib/smtp-transport';
+import { AuthProvider } from '@prisma/client';
 import { env } from '../config/env.config';
+import { logger } from '../utils/logger.utils';
 
-const transporter = nodemailer.createTransport({
-  host: env.smtp.host,
-  port: env.smtp.port,
-  secure: env.smtp.port === 465,
-  auth: {
-    user: env.smtp.user,
-    pass: env.smtp.pass,
-  },
+/**
+ * The SMTP connection. It signs in only with a user: Mailpit in development (and a relay on the same machine) takes
+ * mail without one. A server that does not answer fails the email in seconds; nodemailer's defaults would wait 2
+ * minutes to connect, and 10 on a silent connection.
+ */
+export const transportOptions = (smtp: typeof env.smtp): SMTPTransport.Options => ({
+  host:   smtp.host,
+  port:   smtp.port,
+  secure: smtp.port === 465,
+  ...(smtp.user ? { auth: { user: smtp.user, pass: smtp.pass } } : {}),
+  connectionTimeout: 10_000,
+  greetingTimeout:   10_000,
+  socketTimeout:     30_000,
 });
+
+const transporter = nodemailer.createTransport(transportOptions(env.smtp));
 
 // User and project names are chosen by users: every value placed in the HTML goes through this, so a
 // name cannot add links, forms or markup to an email sent from TaskFlow's address.
@@ -78,6 +88,25 @@ const sendSignUpInvitation = async (to: string, inviterName: string, projectName
 };
 
 export const emailService = {
+  /**
+   * Checks once, when the API starts, that the SMTP server answers and takes the credentials, so a wrong setting shows
+   * in the log right away. The emails no longer check it each time (one more round trip for each): one that fails is
+   * tried again by the email queue.
+   */
+  checkConnection: async (): Promise<boolean> => {
+    const server = `${env.smtp.host}:${env.smtp.port}`;
+    try {
+      await transporter.verify();
+      logger.info(`✅ SMTP server ready (${server})`);
+      return true;
+    } catch (err) {
+      logger.warn(`The SMTP server (${server}) is not ready: emails will fail until it is`, {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return false;
+    }
+  },
+
   /** Someone with an account gets links to accept or decline; anyone else, a link to create the account. */
   sendInvitationEmail: async (
     to: string, inviterRawName: string, projectRawName: string, token: string, { hasAccount } = { hasAccount: true },
@@ -138,7 +167,6 @@ export const emailService = {
     const verifyUrl = `${env.cors.frontendUrl}/auth/verify-email?token=${token}${invitation}`;
     const name      = oneLine(rawName);
 
-    await transporter.verify().catch((err) => { throw new Error(`SMTP connection failed: ${err.message}`); });
     await transporter.sendMail({
       from:    env.smtp.from,
       to,
@@ -163,6 +191,65 @@ export const emailService = {
           <p style="color: #888; font-size: 13px;">
             El enlace expira en 24 horas. Si no creaste esta cuenta, ignora este correo.
           </p>
+          <hr style="border: none; border-top: 1px solid #eee; margin: 24px 0;" />
+          <p style="color: #aaa; font-size: 12px;">TaskFlow — Gestión de proyectos</p>
+        </div>
+      `,
+    });
+  },
+
+  /**
+   * Someone tried to register an address that already has an account. The registration answered as it always does,
+   * so as not to reveal which addresses have one: the owner learns it here, with how to sign in. With
+   * `invitationToken` (they came from an invitation to this address), also the link to accept it once signed in.
+   */
+  sendAccountExistsEmail: async (
+    to: string, rawName: string,
+    { signsInWith, invitationToken }: { signsInWith: 'password' | AuthProvider; invitationToken?: string },
+  ): Promise<void> => {
+    const name      = oneLine(rawName);
+    const loginUrl  = `${env.cors.frontendUrl}/auth/login`;
+    const forgotUrl = `${env.cors.frontendUrl}/auth/forgot-password`;
+    const joinUrl   = invitationToken ? `${env.cors.frontendUrl}/projects/join?token=${encodeURIComponent(invitationToken)}` : null;
+    const provider  = ({ GOOGLE: 'Google', GITHUB: 'GitHub' } as Record<string, string>)[signsInWith] ?? 'Google o GitHub';
+    const button = (url: string, label: string) => `
+          <a href="${escapeHtml(url)}"
+             style="display:inline-block; margin: 8px 0; padding: 12px 28px;
+                    background: #6c63ff; color: #fff; border-radius: 8px;
+                    text-decoration: none; font-weight: 600;">
+            ${label}
+          </a>`;
+
+    await transporter.sendMail({
+      from:    env.smtp.from,
+      to,
+      subject: 'Ya tienes una cuenta en TaskFlow',
+      text: [
+        `Hola, ${name}:`,
+        '',
+        'Alguien, quizá tú, intentó crear una cuenta de TaskFlow con este correo, pero ya tienes una.',
+        '',
+        ...(signsInWith === 'password'
+          ? [`Inicia sesión con tu contraseña: ${loginUrl}`, `Si no la recuerdas, elige una nueva: ${forgotUrl}`]
+          : [`Tu cuenta entra con ${provider}: usa ese botón en ${loginUrl}`]),
+        ...(joinUrl ? ['', `Después de iniciar sesión, acepta la invitación que te enviaron: ${joinUrl}`] : []),
+        '',
+        'Si no fuiste tú, ignora este correo: tu cuenta no cambió.',
+      ].join('\n'),
+      html: `
+        <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; color: #1a1a2e;">
+          <h2 style="color: #6c63ff;">Hola, ${escapeHtml(name)}</h2>
+          <p>Alguien, quizá tú, intentó crear una cuenta de TaskFlow con este correo, pero ya tienes una.</p>
+          ${signsInWith === 'password'
+            ? `${button(loginUrl, 'Iniciar sesión')}
+          <p style="color: #888; font-size: 13px;">
+            Si no recuerdas tu contraseña, <a href="${escapeHtml(forgotUrl)}" style="color: #6c63ff;">elige una nueva</a>.
+          </p>`
+            : `<p>Tu cuenta entra con ${escapeHtml(provider)}: usa ese botón en la página para iniciar sesión.</p>
+          ${button(loginUrl, 'Iniciar sesión')}`}
+          ${joinUrl ? `<p>Después de iniciar sesión, acepta la invitación que te enviaron:</p>
+          ${button(joinUrl, 'Ver la invitación')}` : ''}
+          <p style="color: #888; font-size: 13px;">Si no fuiste tú, ignora este correo: tu cuenta no cambió.</p>
           <hr style="border: none; border-top: 1px solid #eee; margin: 24px 0;" />
           <p style="color: #aaa; font-size: 12px;">TaskFlow — Gestión de proyectos</p>
         </div>
@@ -224,7 +311,6 @@ export const emailService = {
     const resetUrl = `${env.cors.frontendUrl}/auth/reset-password#token=${encodeURIComponent(token)}`;
     const name     = oneLine(rawName);
 
-    await transporter.verify().catch((err) => { throw new Error(`SMTP connection failed: ${err.message}`); });
     await transporter.sendMail({
       from:    env.smtp.from,
       to,

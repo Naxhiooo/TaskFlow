@@ -1,14 +1,15 @@
-import { Role } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import { projectRepository } from '../repositories/project.repository';
 import { userRepository } from '../repositories/user.repository';
 import { invitationRepository } from '../repositories/invitation.repository';
-import { activityRepository } from '../repositories/activity.repository';
+import { activityLog } from './activity.service';
 import { emailService } from './email.service';
 import { notificationService } from './notification.service';
 import { realtime } from './realtime.service';
 import { taskRepository } from '../repositories/task.repository';
 import { notificationRepository } from '../repositories/notification.repository';
 import { logger } from '../utils/logger.utils';
+import { afterSave } from '../utils/after-save.utils';
 import { AppError } from '../middlewares/error.middleware';
 import { generateSlug } from '../utils/slug.utils';
 import { can, outranks } from '../config/permissions';
@@ -21,10 +22,27 @@ const grantedRole = (role: Role): Role => (role === Role.OWNER ? Role.MEMBER : r
 
 const ROLE_NAMES: Record<Role, string> = { OWNER: 'dueño', ADMIN: 'administrador', MEMBER: 'miembro' };
 
+const PENDING_INVITATION = 'Ya hay una invitación pendiente para este correo.';
+
+/**
+ * Two invitations sent at the same moment both pass the check for a pending one: the database keeps only one pending
+ * invitation per project and address (a partial unique index), and the other one gets the answer of that check.
+ */
+const createInvitation = async (projectId: string, email: string, role: Role) => {
+  try {
+    return await invitationRepository.create(projectId, email, role);
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw new AppError(PENDING_INVITATION, 409);
+    throw err;
+  }
+};
+
 /**
  * The invitation stands without the email (someone with an account also sees it in their notifications, and an
  * ADMIN can send it again): a failed send is reported, and does not fail the request. Someone without an
- * account (or with one never verified) gets a link to create one instead of a link to join.
+ * account (or with one never verified) gets a link to create one instead of a link to join. Unlike the account
+ * emails, it goes out during the request and not through the email queue: the answer tells the inviter whether it
+ * went out (emailSent), and sending it again answers whether it did this time.
  */
 const sendInvitationEmail = async (
   email: string, inviterName: string, projectName: string, token: string, hasAccount: boolean,
@@ -59,6 +77,48 @@ const dropMember = async (projectId: string, user: { id: string; email: string }
   await realtime.tasksChanged(projectId, assigned);
 };
 
+const INVALID_INVITATION = 'Invitación no válida o ya utilizada.';
+
+/**
+ * The invitee joins the project with the role the invitation grants. Accepting it and joining go together
+ * (invitationRepository.accept): an invitation accepted, declined or cancelled meanwhile is no longer valid, and one
+ * accepted twice at the same moment joins once. Its managers hear of it after that.
+ */
+const joinByInvitation = async (invitation: Awaited<ReturnType<typeof invitationRepository.findById>>, userId: string) => {
+  if (!invitation || invitation.status !== 'PENDING') throw new AppError(INVALID_INVITATION, 400);
+  if (invitation.expiresAt < new Date()) throw new AppError('La invitación ha expirado.', 400);
+  if (invitation.project?.archivedAt) throw new AppError('Ese proyecto fue eliminado.', 400);
+
+  const user = await userRepository.findById(userId);
+  if (!user || user.email !== invitation.email) throw new AppError('Esta invitación no corresponde a tu cuenta.', 403);
+
+  const { projectId } = invitation;
+  const outcome = await invitationRepository.accept(invitation.id, projectId, userId, grantedRole(invitation.role));
+  if (outcome === 'gone') throw new AppError(INVALID_INVITATION, 400);
+  if (outcome === 'member') return { projectId };
+
+  await activityLog.record({
+    action: 'member.joined', projectId,
+    userId, entityId: userId, entityType: 'member',
+    metadata: { email: user.email },
+  });
+  await afterSave('Joined notifications', async () => {
+    const project = await projectRepository.findById(projectId);
+    const managers = (project?.members ?? []).filter(
+      (m) => (m.role === Role.OWNER || m.role === Role.ADMIN) && m.userId !== userId,
+    );
+    for (const m of managers) {
+      await notificationService.send({
+        userId: m.userId, type: 'member.joined',
+        title: `${user.name} aceptó tu invitación`,
+        body:  `Ahora es miembro de "${project!.name}"`,
+        projectId,
+      });
+    }
+  });
+  return { projectId };
+};
+
 export const projectService = {
   getByUser: (userId: string) =>
     projectRepository.findByUserId(userId),
@@ -76,9 +136,8 @@ export const projectService = {
 
   create: async (userId: string, dto: ICreateProjectDto) => {
     const slug = generateSlug(dto.name);
-    const project = await projectRepository.create({ name: dto.name, description: dto.description, slug });
-    await projectRepository.addMember(project.id, userId, Role.OWNER);
-    await activityRepository.create({
+    const project = await projectRepository.create({ name: dto.name, description: dto.description, slug }, userId);
+    await activityLog.record({
       action: 'project.created', projectId: project.id,
       userId, entityId: project.id, entityType: 'project',
       metadata: { name: project.name },
@@ -94,7 +153,7 @@ export const projectService = {
       ...(dto.description !== undefined && { description: dto.description }),
     };
     const updated = await projectRepository.update(id, changes);
-    await activityRepository.create({
+    await activityLog.record({
       action: 'project.updated', projectId: id,
       userId, entityId: id, entityType: 'project',
       metadata: { ...changes },
@@ -113,7 +172,7 @@ export const projectService = {
     }
     const { archivedAt } = await projectRepository.archive(id);
     realtime.closeProject(id);
-    await activityRepository.create({
+    await activityLog.record({
       action: 'project.archived', projectId: id,
       userId, entityId: id, entityType: 'project', metadata: { name: project.name },
     });
@@ -122,7 +181,7 @@ export const projectService = {
 
   restore: async (id: string, userId: string) => {
     const project = await projectRepository.restore(id);
-    await activityRepository.create({
+    await activityLog.record({
       action: 'project.restored', projectId: id,
       userId, entityId: id, entityType: 'project', metadata: { name: project.name },
     });
@@ -152,14 +211,14 @@ export const projectService = {
     }
 
     const pendingInvite = await invitationRepository.findActiveByProjectAndEmail(projectId, dto.email);
-    if (pendingInvite) throw new AppError('Ya hay una invitación pendiente para este correo.', 409);
+    if (pendingInvite) throw new AppError(PENDING_INVITATION, 409);
     // An expired invitation no longer blocks: the new one replaces it.
     await invitationRepository.deleteExpired(projectId, dto.email);
 
     const project  = await projectRepository.findById(projectId);
     const inviter  = await userRepository.findById(inviterId);
 
-    const invitation = await invitationRepository.create(projectId, dto.email, role);
+    const invitation = await createInvitation(projectId, dto.email, role);
 
     const hasAccount = !!user?.emailVerified;
     if (hasAccount) {
@@ -173,7 +232,7 @@ export const projectService = {
     }
 
     // The feed every member reads names the invitation, never the address nor whether it has an account.
-    await activityRepository.create({
+    await activityLog.record({
       action: 'member.invited', projectId,
       userId: inviterId, entityId: invitation.id, entityType: 'member',
       metadata: { role },
@@ -191,9 +250,7 @@ export const projectService = {
     if (!invitation) throw new AppError('Esa invitación ya no está pendiente.', 404);
     await assertCanManageInvitation(projectId, actorId, invitation.role);
 
-    await invitationRepository.delete(invitation.id);
-    // Otherwise the invitee's bell would still offer to accept it.
-    await notificationRepository.deleteForInvitation(invitation.id);
+    if (!(await invitationRepository.cancel(invitation.id))) throw new AppError('Esa invitación ya no está pendiente.', 404);
   },
 
   resendInvitation: async (projectId: string, actorId: string, invitationId: string) => {
@@ -212,51 +269,12 @@ export const projectService = {
     return extended;
   },
 
-  acceptInvitation: async (token: string, userId: string) => {
-    const invitation = await invitationRepository.findByToken(token);
-    if (!invitation || invitation.status !== 'PENDING') throw new AppError('Invitación no válida o ya utilizada.', 400);
-    if (invitation.expiresAt < new Date()) throw new AppError('La invitación ha expirado.', 400);
-    if (invitation.project?.archivedAt) throw new AppError('Ese proyecto fue eliminado.', 400);
-
-    const user = await userRepository.findById(userId);
-    if (!user || user.email !== invitation.email) throw new AppError('Esta invitación no corresponde a tu cuenta.', 403);
-
-    const existing = await projectRepository.findMember(invitation.projectId, userId);
-    if (existing) {
-      await invitationRepository.updateStatus(invitation.id, 'ACCEPTED');
-      return { projectId: invitation.projectId };
-    }
-
-    await projectRepository.addMember(invitation.projectId, userId, grantedRole(invitation.role));
-    await invitationRepository.updateStatus(invitation.id, 'ACCEPTED');
-    await activityRepository.create({
-      action: 'member.joined', projectId: invitation.projectId,
-      userId, entityId: userId, entityType: 'member',
-      metadata: { email: user.email },
-    });
-
-    // Notify project owners/admins
-    const project = await projectRepository.findById(invitation.projectId);
-    if (project) {
-      const managers = project.members.filter(
-        (m) => (m.role === 'OWNER' || m.role === 'ADMIN') && m.userId !== userId
-      );
-      for (const m of managers) {
-        await notificationService.send({
-          userId: m.userId, type: 'member.joined',
-          title: `${user.name} aceptó tu invitación`,
-          body:  `Ahora es miembro de "${project.name}"`,
-          projectId: invitation.projectId,
-        });
-      }
-    }
-
-    return { projectId: invitation.projectId };
-  },
+  acceptInvitation: async (token: string, userId: string) =>
+    joinByInvitation(await invitationRepository.findByToken(token), userId),
 
   declineInvitation: async (token: string, userId: string) => {
     const invitation = await invitationRepository.findByToken(token);
-    if (!invitation || invitation.status !== 'PENDING') throw new AppError('Invitación no válida o ya utilizada.', 400);
+    if (!invitation || invitation.status !== 'PENDING') throw new AppError(INVALID_INVITATION, 400);
 
     const user = await userRepository.findById(userId);
     if (!user || user.email !== invitation.email) throw new AppError('Esta invitación no corresponde a tu cuenta.', 403);
@@ -265,50 +283,12 @@ export const projectService = {
     return { projectId: invitation.projectId };
   },
 
-  acceptInvitationById: async (invitationId: string, userId: string) => {
-    const invitation = await invitationRepository.findById(invitationId);
-    if (!invitation || invitation.status !== 'PENDING') throw new AppError('Invitación no válida o ya utilizada.', 400);
-    if (invitation.expiresAt < new Date()) throw new AppError('La invitación ha expirado.', 400);
-    if (invitation.project?.archivedAt) throw new AppError('Ese proyecto fue eliminado.', 400);
-
-    const user = await userRepository.findById(userId);
-    if (!user || user.email !== invitation.email) throw new AppError('Esta invitación no corresponde a tu cuenta.', 403);
-
-    const existing = await projectRepository.findMember(invitation.projectId, userId);
-    if (existing) {
-      await invitationRepository.updateStatus(invitation.id, 'ACCEPTED');
-      return { projectId: invitation.projectId };
-    }
-
-    await projectRepository.addMember(invitation.projectId, userId, grantedRole(invitation.role));
-    await invitationRepository.updateStatus(invitation.id, 'ACCEPTED');
-    await activityRepository.create({
-      action: 'member.joined', projectId: invitation.projectId,
-      userId, entityId: userId, entityType: 'member',
-      metadata: { email: user.email },
-    });
-
-    const project = await projectRepository.findById(invitation.projectId);
-    if (project) {
-      const managers = project.members.filter(
-        (m) => (m.role === 'OWNER' || m.role === 'ADMIN') && m.userId !== userId
-      );
-      for (const m of managers) {
-        await notificationService.send({
-          userId: m.userId, type: 'member.joined',
-          title: `${user.name} aceptó tu invitación`,
-          body:  `Ahora es miembro de "${project.name}"`,
-          projectId: invitation.projectId,
-        });
-      }
-    }
-
-    return { projectId: invitation.projectId };
-  },
+  acceptInvitationById: async (invitationId: string, userId: string) =>
+    joinByInvitation(await invitationRepository.findById(invitationId), userId),
 
   declineInvitationById: async (invitationId: string, userId: string) => {
     const invitation = await invitationRepository.findById(invitationId);
-    if (!invitation || invitation.status !== 'PENDING') throw new AppError('Invitación no válida o ya utilizada.', 400);
+    if (!invitation || invitation.status !== 'PENDING') throw new AppError(INVALID_INVITATION, 400);
 
     const user = await userRepository.findById(userId);
     if (!user || user.email !== invitation.email) throw new AppError('Esta invitación no corresponde a tu cuenta.', 403);
@@ -332,7 +312,7 @@ export const projectService = {
     if (!user) throw new AppError('Member not found', 404);
 
     await dropMember(projectId, user);
-    await activityRepository.create({
+    await activityLog.record({
       action: 'member.removed', projectId,
       userId: removerId, entityId: userId, entityType: 'member', metadata: { name: user.name },
     });
@@ -351,7 +331,7 @@ export const projectService = {
 
     await dropMember(projectId, user);
     // The entry already names who left (its author).
-    await activityRepository.create({
+    await activityLog.record({
       action: 'member.left', projectId,
       userId, entityId: userId, entityType: 'member', metadata: {},
     });
@@ -368,22 +348,22 @@ export const projectService = {
     }
     if (member.role === role) return member;
 
-    const [updated, user, actor, project] = await Promise.all([
-      projectRepository.updateMemberRole(projectId, userId, role),
-      userRepository.findById(userId),
-      userRepository.findById(actorId),
-      projectRepository.findById(projectId),
-    ]);
-    await activityRepository.create({
-      action: 'member.role_changed', projectId,
-      userId: actorId, entityId: userId, entityType: 'member',
-      metadata: { name: user?.name, from: member.role, to: role },
-    });
-    await notificationService.send({
-      userId, type: 'member.role_changed',
-      title: `Tu rol en "${project?.name}" cambió`,
-      body:  `${actor?.name} te hizo ${ROLE_NAMES[role]} del proyecto`,
-      projectId,
+    const updated = await projectRepository.updateMemberRole(projectId, userId, role);
+    await afterSave('Role change entry and notification', async () => {
+      const [user, actor, project] = await Promise.all([
+        userRepository.findById(userId), userRepository.findById(actorId), projectRepository.findById(projectId),
+      ]);
+      await activityLog.record({
+        action: 'member.role_changed', projectId,
+        userId: actorId, entityId: userId, entityType: 'member',
+        metadata: { name: user?.name, from: member.role, to: role },
+      });
+      await notificationService.send({
+        userId, type: 'member.role_changed',
+        title: `Tu rol en "${project?.name}" cambió`,
+        body:  `${actor?.name} te hizo ${ROLE_NAMES[role]} del proyecto`,
+        projectId,
+      });
     });
     return updated;
   },
@@ -398,18 +378,20 @@ export const projectService = {
       throw new AppError('La propiedad del proyecto cambió mientras tanto. Recarga la página.', 409);
     }
 
-    const [user, owner, project] = await Promise.all([
-      userRepository.findById(userId), userRepository.findById(ownerId), projectRepository.findById(projectId),
-    ]);
-    await activityRepository.create({
-      action: 'project.transferred', projectId,
-      userId: ownerId, entityId: userId, entityType: 'member', metadata: { name: user?.name },
-    });
-    await notificationService.send({
-      userId, type: 'project.transferred',
-      title: `Ahora eres dueño de "${project?.name}"`,
-      body:  `${owner?.name} te transfirió la propiedad del proyecto`,
-      projectId,
+    await afterSave('Transfer entry and notification', async () => {
+      const [user, owner, project] = await Promise.all([
+        userRepository.findById(userId), userRepository.findById(ownerId), projectRepository.findById(projectId),
+      ]);
+      await activityLog.record({
+        action: 'project.transferred', projectId,
+        userId: ownerId, entityId: userId, entityType: 'member', metadata: { name: user?.name },
+      });
+      await notificationService.send({
+        userId, type: 'project.transferred',
+        title: `Ahora eres dueño de "${project?.name}"`,
+        body:  `${owner?.name} te transfirió la propiedad del proyecto`,
+        projectId,
+      });
     });
   },
 
@@ -432,20 +414,22 @@ export const projectService = {
 
   /**
    * An account that becomes usable (verified, or created with Google or GitHub) gets a notification for each
-   * invitation already waiting for its address, as if it had existed when they were sent.
+   * invitation already waiting for its address, as if it had existed when they were sent. It follows the account's
+   * activation: a failure is logged, and the account stays active.
    */
-  notifyPendingInvitations: async (userId: string, email: string): Promise<void> => {
-    const invitations = await invitationRepository.findActiveForEmail(email);
-    for (const invitation of invitations) {
-      if (await notificationRepository.existsForInvitation(invitation.id)) continue;
-      const role = grantedRole(invitation.role);
-      await notificationService.send({
-        userId, type: 'project.invited',
-        title: `Invitación a "${invitation.project.name}"`,
-        body:  `Te invitaron como ${role}`,
-        projectId: invitation.projectId,
-        metadata: { invitationId: invitation.id, projectName: invitation.project.name, role },
-      });
-    }
-  },
+  notifyPendingInvitations: (userId: string, email: string): Promise<void> =>
+    afterSave('Pending invitation notifications', async () => {
+      const invitations = await invitationRepository.findActiveForEmail(email);
+      for (const invitation of invitations) {
+        if (await notificationRepository.existsForInvitation(invitation.id)) continue;
+        const role = grantedRole(invitation.role);
+        await notificationService.send({
+          userId, type: 'project.invited',
+          title: `Invitación a "${invitation.project.name}"`,
+          body:  `Te invitaron como ${role}`,
+          projectId: invitation.projectId,
+          metadata: { invitationId: invitation.id, projectName: invitation.project.name, role },
+        });
+      }
+    }),
 };

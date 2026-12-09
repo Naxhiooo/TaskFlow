@@ -1,10 +1,13 @@
 <div class="af-feed">
 
-  <div class="af-toolbar">
-    <button class="btn btn-ghost btn-sm" (click)="exportCsv()" title="Exportar actividad a CSV">
-      ↓ Exportar CSV
-    </button>
-  </div>
+  <!-- A task's history has no export: the project's covers it. -->
+  @if (!entityId) {
+    <div class="af-toolbar">
+      <button class="btn btn-ghost btn-sm" (click)="exportCsv()" title="Exportar actividad a CSV">
+        ↓ Exportar CSV
+      </button>
+    </div>
+  }
 
   <!-- ── Skeleton ─────────────────────────────── -->
   @if (activityService.loading() && activityService.items().length === 0) {
@@ -30,9 +33,13 @@
   <!-- ── Empty ─────────────────────────────────── -->
   } @else if (activityService.items().length === 0) {
     <div class="af-empty">
-      <span class="af-empty-icon">🕒</span>
+      <span class="af-empty-icon" aria-hidden="true">🕒</span>
       <p>Sin actividad registrada aún.</p>
-      <span>Las acciones del proyecto aparecerán aquí.</span>
+      @if (entityId) {
+        <span>Los cambios y comentarios de esta tarea aparecerán aquí.</span>
+      } @else {
+        <span>Las acciones del proyecto aparecerán aquí.</span>
+      }
     </div>
 
   <!-- ── Timeline ──────────────────────────────── -->
@@ -119,8 +126,46 @@
                     </span>
                   }
 
+                  <!-- Who was assigned (+) and who was taken off (−) -->
+                  @if (item.action === 'task.assigned') {
+                    <span class="af-status-transition">
+                      @for (name of people(item, 'added'); track $index) {
+                        <span class="af-status-pill af-status-pill--green"><span aria-hidden="true">+ </span><span class="sr-only">asignó a </span>{{ name }}</span>
+                      }
+                      @for (name of people(item, 'removed'); track $index) {
+                        <span class="af-status-pill af-status-pill--gray af-pill-removed"><span aria-hidden="true">− </span><span class="sr-only">quitó a </span>{{ name }}</span>
+                      }
+                    </span>
+                  }
+
+                  <!-- Labels put on (+) and taken off (−) -->
+                  @if (labelChanges(item); as labels) {
+                    <span class="af-status-transition">
+                      @for (name of labels.added; track $index) {
+                        <span class="af-status-pill af-status-pill--indigo"><span aria-hidden="true">+ </span><span class="sr-only">añadió </span>{{ name }}</span>
+                      }
+                      @for (name of labels.removed; track $index) {
+                        <span class="af-status-pill af-status-pill--gray af-pill-removed"><span aria-hidden="true">− </span><span class="sr-only">quitó </span>{{ name }}</span>
+                      }
+                    </span>
+                  }
+
+                  <!-- A description cleared -->
+                  @if (getChanges(item)['description'] && !quote(getChanges(item)['description'].to)) {
+                    <span class="af-status-transition">
+                      <span class="af-status-pill af-status-pill--gray">Sin descripción</span>
+                    </span>
+                  }
+
                 </span>
               </p>
+
+              <!-- The start of the comment, or of the new description -->
+              @if (item.action === 'comment.created' && quote(item.metadata?.['excerpt']); as text) {
+                <q class="af-quote">{{ text }}</q>
+              } @else if (getChanges(item)['description'] && quote(getChanges(item)['description'].to); as text) {
+                <q class="af-quote">{{ text }}</q>
+              }
               <span class="af-time">{{ item.createdAt | dateFormat:'relative' }}</span>
             </div>
           </div>

@@ -147,6 +147,8 @@ model ProjectMember {
   @@map("project_members")
 }
 
+/// At most one PENDING invitation per project and address: a partial unique index created by the migration
+/// 20261207120000_unique_pending_invitation. Prisma 5 cannot declare it here, and its diff ignores it.
 model ProjectInvitation {
   id        String           @id @default(uuid())
   token     String           @unique

@@ -1,23 +1,59 @@
 import { ActivityModel } from '../models/activity.model';
 import { ICreateActivityDto } from '../interfaces/activity.interface';
 
+/** The project's entries, or with `entityId` only those about one thing in it: a task's history. */
+const ofProject = (projectId: string, entityId?: string) => (entityId ? { projectId, entityId } : { projectId });
+
 export const activityRepository = {
   create: (data: ICreateActivityDto) =>
     ActivityModel.create(data),
 
-  findByProject: (projectId: string, limit = 50, skip = 0) =>
-    ActivityModel.find({ projectId })
+  /** Several entries in one write (a change to several tasks at once). */
+  createMany: (entries: ICreateActivityDto[]) =>
+    ActivityModel.insertMany(entries),
+
+  findByProject: (projectId: string, limit = 50, skip = 0, entityId?: string) =>
+    ActivityModel.find(ofProject(projectId, entityId))
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
       .lean(),
 
-  countByProject: (projectId: string) =>
-    ActivityModel.countDocuments({ projectId }),
+  countByProject: (projectId: string, entityId?: string) =>
+    ActivityModel.countDocuments(ofProject(projectId, entityId)),
 
   /** The log of a purged project. */
   deleteForProject: (projectId: string) =>
     ActivityModel.deleteMany({ projectId }),
+
+  /** The projects whose log has a user in it: where they did something, or joined, left or were removed. */
+  projectsOf: async (userId: string): Promise<string[]> =>
+    (await ActivityModel.distinct('projectId', { $or: [{ userId }, { entityType: 'member', entityId: userId }] })).map(String),
+
+  /**
+   * Takes a deleted account's name and address out of the log: the entries about it as a member, the address it
+   * joined with, and its name in the assignment entries of `projectIds` (recorded by name only: the caller leaves out
+   * the projects where someone else has that name).
+   */
+  forgetUser: async (user: { id: string; name: string; email: string }, projectIds: string[], replacement: string): Promise<void> => {
+    await ActivityModel.updateMany(
+      { entityType: 'member', entityId: user.id, 'metadata.name': { $exists: true } },
+      { $set: { 'metadata.name': replacement } },
+    );
+    await ActivityModel.updateMany({ 'metadata.email': user.email }, { $unset: { 'metadata.email': '' } });
+    if (!projectIds.length) return;
+    await ActivityModel.updateMany(
+      {
+        projectId: { $in: projectIds },
+        action:    'task.assigned',
+        'metadata.added':   { $type: 'array' },
+        'metadata.removed': { $type: 'array' },
+        $or: [{ 'metadata.added': user.name }, { 'metadata.removed': user.name }],
+      },
+      { $set: { 'metadata.added.$[added]': replacement, 'metadata.removed.$[removed]': replacement } },
+      { arrayFilters: [{ added: user.name }, { removed: user.name }] },
+    );
+  },
 
   /**
    * The project's tasks created, and completed (moved to DONE, or created there), since `since`: only what

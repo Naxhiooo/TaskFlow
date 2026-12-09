@@ -73,6 +73,9 @@ export class SocketService implements OnDestroy {
 
   onTaskDeleted(): Observable<string> { return this.listen('task:deleted'); }
 
+  /** After a move, the new places of the other tasks of that column. */
+  onTaskPositions(): Observable<Array<{ id: string; position: number }>> { return this.listen('task:positions'); }
+
   onCommentCreated(): Observable<IComment> { return this.listen('comment:created'); }
 
   onNotification(): Observable<INotification> { return this.listen('notification'); }

@@ -92,6 +92,13 @@ describe('notificationService: the user\'s settings', () => {
     expect(notificationRepository.create).toHaveBeenCalledTimes(1);
   });
 
+  it('never fails the change it follows: a notification that cannot be saved is logged and left out', async () => {
+    (notificationPreferenceRepository.findForUser as jest.Mock).mockResolvedValue([]);
+    (notificationRepository.create as jest.Mock).mockRejectedValueOnce(new Error('connection lost'));
+
+    await expect(send('task.assigned')).resolves.toBeNull();
+  });
+
   it('always delivers invitations and changes of role or owner', async () => {
     (notificationPreferenceRepository.findForUser as jest.Mock).mockResolvedValue([
       { projectId: 'proj-1', type: '*', inApp: false, email: false },

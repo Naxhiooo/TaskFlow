@@ -11,7 +11,7 @@
       <span class="stats-kpi-label">Total de tareas</span>
     </div>
     <div class="stats-kpi">
-      <span class="stats-kpi-value" style="color: var(--color-success)">{{ s.tasksByStatus.DONE ?? 0 }}</span>
+      <span class="stats-kpi-value" style="color: var(--color-success-text)">{{ s.tasksByStatus.DONE ?? 0 }}</span>
       <span class="stats-kpi-label">Completadas</span>
     </div>
     <button type="button" class="stats-kpi stats-kpi--link" [disabled]="!s.overdueTasks"
@@ -26,7 +26,7 @@
     <button type="button" class="stats-kpi stats-kpi--link" [disabled]="!s.dueSoonTasks"
       title="Tareas sin terminar que vencen hoy o en los próximos 7 días"
       (click)="showTasks.emit({ due: 'soon' })">
-      <span class="stats-kpi-value" style="color: var(--color-warning)">{{ s.dueSoonTasks }}</span>
+      <span class="stats-kpi-value" style="color: var(--color-warning-text)">{{ s.dueSoonTasks }}</span>
       <span class="stats-kpi-label">Vencen en 7 días</span>
       @if (s.dueSoonTasks > 0) { <span class="stats-kpi-hint">Ver en la lista →</span> }
     </button>
@@ -35,7 +35,7 @@
       <span class="stats-kpi-label">Completadas en 7 días</span>
     </div>
     <div class="stats-kpi">
-      <span class="stats-kpi-value" style="color: var(--color-primary)">{{ s.tasksByStatus.IN_PROGRESS ?? 0 }}</span>
+      <span class="stats-kpi-value" style="color: var(--color-primary-text)">{{ s.tasksByStatus.IN_PROGRESS ?? 0 }}</span>
       <span class="stats-kpi-label">En progreso</span>
     </div>
   </div>

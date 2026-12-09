@@ -1,5 +1,6 @@
-import { PERMISSIONS, ProjectAction, can, outranks } from './permissions';
+import { PERMISSIONS, ProjectAction, can, canEditTask, outranks } from './permissions';
 import { ProjectRole } from '../interfaces/project.interface';
+import { ITask } from '../interfaces/task.interface';
 
 describe('the permission table (same as the API\'s)', () => {
   const expected: Record<ProjectAction, ProjectRole[]> = {
@@ -23,5 +24,16 @@ describe('the permission table (same as the API\'s)', () => {
     expect(outranks('ADMIN', 'MEMBER')).toBe(true);
     expect(outranks('ADMIN', 'ADMIN')).toBe(false);
     expect(outranks(null, 'MEMBER')).toBe(false);
+  });
+
+  it('lets a member change only the tasks they created or are assigned to, and an admin any task', () => {
+    const task = (creatorId: string, assigneeIds: string[] = []) =>
+      ({ creatorId, assignees: assigneeIds.map((userId) => ({ userId })) }) as Pick<ITask, 'creatorId' | 'assignees'>;
+
+    expect(canEditTask('MEMBER', 'u1', task('u1'))).toBe(true);
+    expect(canEditTask('MEMBER', 'u1', task('u2', ['u1']))).toBe(true);
+    expect(canEditTask('MEMBER', 'u1', task('u2', ['u3']))).toBe(false);
+    expect(canEditTask('ADMIN', 'u1', task('u2'))).toBe(true);
+    expect(canEditTask(null, null, task('u2'))).toBe(false);
   });
 });

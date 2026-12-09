@@ -1,23 +1,23 @@
-import { Component, Input, Output, EventEmitter, OnInit, HostListener, signal, computed } from '@angular/core';
+import { Component, Input, Output, EventEmitter, OnInit, HostListener, ViewChild, ElementRef, Injector, afterNextRender, inject, signal } from '@angular/core';
 import { SlicePipe } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
-import { forkJoin, of, Observable } from 'rxjs';
-import { map, switchMap } from 'rxjs/operators';
 import { TaskService } from '../../services/task.service';
 import { LabelService } from '../../services/label.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { TaskCommentsComponent } from '../task-comments/task-comments.component';
+import { ActivityFeedComponent } from '../activity-feed/activity-feed.component';
 import { ConfirmDialogService } from '../../../../shared/services/confirm-dialog.service';
+import { TextOnPipe } from '../../../../shared/pipes/text-on.pipe';
+import { LABEL_COLORS } from '../../../../shared/utils/color.utils';
 import { AuthService } from '../../../auth/services/auth.service';
 import { ITask, ITaskAssignee, ICreateTaskRequest, IUpdateTaskRequest, TaskStatus, TaskPriority } from '../../../../shared/interfaces/task.interface';
 import { IProjectMember } from '../../../../shared/interfaces/project.interface';
 import { parseApiError } from '../../../../shared/utils/api-error.utils';
 import { isReportedGlobally } from '../../../../core/interceptors/error.interceptor';
 import { toDateOnly } from '../../../../shared/utils/date-only.utils';
-import { can } from '../../../../shared/utils/permissions';
-
-const PRESET_COLORS = ['#ef4444','#f97316','#eab308','#22c55e','#3b82f6','#8b5cf6','#ec4899'];
+import { can, canEditTask } from '../../../../shared/utils/permissions';
+import { linksIn } from '../../../../shared/utils/links';
 
 /** The editable fields of a task, normalised so that two drafts are equal when nothing really changed. */
 interface TaskDraft {
@@ -27,6 +27,7 @@ interface TaskDraft {
   priority:    TaskPriority;
   dueDate:     string | null;   // calendar day, YYYY-MM-DD
   assigneeIds: string[];        // sorted
+  labelIds:    string[];        // sorted
 }
 
 const blankToNull = (text: string | null | undefined): string | null => (text && text.trim() ? text : null);
@@ -39,12 +40,13 @@ const draftFromTask = (task: ITask): TaskDraft => ({
   priority:    task.priority,
   dueDate:     toDateOnly(task.dueDate),
   assigneeIds: (task.assignees ?? []).map((a) => a.userId).sort(),
+  labelIds:    (task.labels ?? []).map((l) => l.label.id).sort(),
 });
 
 @Component({
   selector: 'app-task-modal',
   standalone: true,
-  imports: [ReactiveFormsModule, TaskCommentsComponent, SlicePipe],
+  imports: [ReactiveFormsModule, TaskCommentsComponent, ActivityFeedComponent, SlicePipe, TextOnPipe],
   templateUrl: './task-modal.component.html',
 })
 export class TaskModalComponent implements OnInit {
@@ -58,6 +60,8 @@ export class TaskModalComponent implements OnInit {
 
   form!: FormGroup;
   readonly loading = signal(false);
+  /** The task's history, under its comments: closed until asked for. */
+  readonly showHistory = signal(false);
   readonly error   = signal('');
 
   // The version being edited: saving sends only what differs from it, plus its updatedAt, so the API can
@@ -88,6 +92,16 @@ export class TaskModalComponent implements OnInit {
     this.assigneeDropdownOpen.update((v) => !v);
   }
 
+  @ViewChild('assigneeTrigger') private assigneeTrigger?: ElementRef<HTMLButtonElement>;
+
+  /** Escape closes the open list of members first, and the modal only on a second press. */
+  closeAssigneeDropdown(e: Event): void {
+    if (!this.assigneeDropdownOpen()) return;
+    e.stopPropagation();
+    this.assigneeDropdownOpen.set(false);
+    this.assigneeTrigger?.nativeElement.focus();
+  }
+
   get assigneeTriggerLabel(): string {
     const ids = this.selectedAssigneeIds();
     if (ids.size === 0) return 'Sin asignar';
@@ -106,29 +120,43 @@ export class TaskModalComponent implements OnInit {
   readonly selectedIds   = signal<Set<string>>(new Set());
   readonly showNewLabel  = signal(false);
   readonly newLabelName  = signal('');
-  readonly newLabelColor = signal(PRESET_COLORS[0]);
+  readonly newLabelColor = signal(LABEL_COLORS[0].value);
   readonly creatingLabel = signal(false);
-  readonly presetColors  = PRESET_COLORS;
+  readonly presetColors  = LABEL_COLORS;
 
   // Label editing
   readonly editingLabelId    = signal<string | null>(null);
   readonly editLabelName     = signal('');
-  readonly editLabelColor    = signal(PRESET_COLORS[0]);
+  readonly editLabelColor    = signal(LABEL_COLORS[0].value);
   readonly savingLabel       = signal(false);
 
+  private readonly host     = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+
+  /**
+   * Moves the focus once the next change is on screen. Editing, saving or deleting a label replaces the button
+   * that had it, and the focus would otherwise fall out of the dialog.
+   */
+  private focusSoon(selector: string): void {
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus(), { injector: this.injector });
+  }
+
   get isEdit(): boolean { return !!this.task; }
+
+  /** The web addresses in the description, each once: the field shows text only, so they are listed under it. */
+  get descriptionLinks(): string[] {
+    const text: string = this.form?.get('description')?.value ?? '';
+    if (text !== this.links.text) this.links = { text, list: linksIn(text) };
+    return this.links.list;
+  }
+  private links: { text: string; list: string[] } = { text: '', list: [] };
 
   /** Renaming, recoloring or deleting a label changes every task that carries it: ADMIN and OWNER. */
   get canManageLabels(): boolean { return can(this.currentUserRole, 'label.manage'); }
 
-  /** Whether the current user can delete this task */
+  /** Whether the current user can delete this task: whoever can edit it. */
   get canDelete(): boolean {
-    if (!this.task) return false;
-    if (can(this.currentUserRole, 'task.editAny')) return true;
-    const myId = this.auth.currentUser()?.id;
-    if (!myId) return false;
-    return this.task.creatorId === myId ||
-      (this.task.assignees?.some((a) => a.userId === myId) ?? false);
+    return !!this.task && canEditTask(this.currentUserRole, this.auth.currentUser()?.id, this.task);
   }
 
   constructor(
@@ -191,7 +219,7 @@ export class TaskModalComponent implements OnInit {
       next: (res) => {
         if (res.data) this.toggleLabel(res.data.id);
         this.newLabelName.set('');
-        this.newLabelColor.set(PRESET_COLORS[0]);
+        this.newLabelColor.set(LABEL_COLORS[0].value);
         this.showNewLabel.set(false);
         this.creatingLabel.set(false);
       },
@@ -204,9 +232,14 @@ export class TaskModalComponent implements OnInit {
     this.editingLabelId.set(id);
     this.editLabelName.set(name);
     this.editLabelColor.set(color);
+    this.focusSoon('.label-edit-input');
   }
 
-  cancelEditLabel(): void { this.editingLabelId.set(null); }
+  cancelEditLabel(): void {
+    const id = this.editingLabelId();
+    this.editingLabelId.set(null);
+    if (id) this.focusSoon(`#label-chip-${id}`);
+  }
 
   saveEditLabel(): void {
     const id   = this.editingLabelId();
@@ -214,7 +247,7 @@ export class TaskModalComponent implements OnInit {
     if (!id || !name) return;
     this.savingLabel.set(true);
     this.labelService.update(this.projectId, id, name, this.editLabelColor()).subscribe({
-      next: () => { this.savingLabel.set(false); this.editingLabelId.set(null); },
+      next: () => { this.savingLabel.set(false); this.editingLabelId.set(null); this.focusSoon(`#label-chip-${id}`); },
       error: () => this.savingLabel.set(false),
     });
   }
@@ -226,9 +259,11 @@ export class TaskModalComponent implements OnInit {
       message:      `¿Eliminar la etiqueta "${name}"? Se quitará de todas las tareas.`,
       confirmLabel: 'Eliminar',
     });
+    // Back on the label, not on «Eliminar»: after a click that button is hidden again.
+    this.focusSoon(`#label-chip-${id}`);
     if (!confirmed) return;
     this.selectedIds.update((set) => { const next = new Set(set); next.delete(id); return next; });
-    this.labelService.delete(this.projectId, id).subscribe();
+    this.labelService.delete(this.projectId, id).subscribe({ next: () => this.focusSoon('.label-chip--add') });
   }
 
   close(): void { this.closed.emit(); }
@@ -243,22 +278,15 @@ export class TaskModalComponent implements OnInit {
 
     if (this.isEdit) {
       const changes = this.changedFields(this.base!, draft);
-      const fieldsChanged = Object.keys(changes).length > 0;
-      if (!fieldsChanged && !this.labelsChanged()) {
+      if (!Object.keys(changes).length) {
         this.loading.set(false);
         this.close();
         return;
       }
 
-      // Labels go first: changing them needs the same permission as editing the task, and it must be
-      // checked against the task as it is now (this save may unassign the current user). The PUT then
-      // returns the task with its new labels; with only label changes, the task is read again instead.
+      // One request, labels included: it saves all of it or nothing, and answers the task as it ends up.
       const request: IUpdateTaskRequest = { ...changes, expectedUpdatedAt: this.baseUpdatedAt };
-      this.syncLabels(this.task!.id).pipe(
-        switchMap(() => fieldsChanged
-          ? this.taskService.update(this.projectId, this.task!.id, request)
-          : this.taskService.reload(this.projectId, this.task!.id)),
-      ).subscribe({
+      this.taskService.update(this.projectId, this.task!.id, request).subscribe({
         next:  (res) => this.finishSave(res.data!, 'Tarea actualizada.'),
         error: (err: HttpErrorResponse) => {
           if (err.status === 409) this.mergeLatest(draft);
@@ -275,26 +303,19 @@ export class TaskModalComponent implements OnInit {
       status:      draft.status,
       priority:    draft.priority,
       assigneeIds: draft.assigneeIds,
+      labelIds:    this.existingLabels(draft.labelIds),
       dueDate:     draft.dueDate ?? undefined,
     };
 
     this.taskService.create(this.projectId, dto).subscribe({
-      next: (res) => {
-        const savedTask = res.data!;
-        this.syncLabels(savedTask.id).subscribe({
-          next:  () => this.finishSave(savedTask, 'Tarea creada.'),
-          // The task exists already; only its labels could not be saved.
-          error: () => this.finishSave(savedTask, 'Tarea creada, pero no se pudieron guardar las etiquetas.', true),
-        });
-      },
+      next:  (res) => this.finishSave(res.data!, 'Tarea creada.'),
       error: (err: HttpErrorResponse) => this.failSave(err),
     });
   }
 
-  private finishSave(task: ITask, message: string, isError = false): void {
+  private finishSave(task: ITask, message: string): void {
     this.loading.set(false);
-    if (isError) this.toast.error(message);
-    else this.toast.success(message);
+    this.toast.success(message);
     this.saved.emit(task);
     this.close();
   }
@@ -315,10 +336,11 @@ export class TaskModalComponent implements OnInit {
       priority:    value.priority,
       dueDate:     value.dueDate || null,
       assigneeIds: [...this.selectedAssigneeIds()].sort(),
+      labelIds:    [...this.selectedIds()].sort(),
     };
   }
 
-  /** Only what differs from the version being edited (assignees as a whole list, and only if they changed). */
+  /** Only what differs from the version being edited (assignees and labels as whole lists, if they changed). */
   private changedFields(base: TaskDraft, draft: TaskDraft): IUpdateTaskRequest {
     const changes: IUpdateTaskRequest = {};
     if (draft.title       !== base.title)       changes.title       = draft.title;
@@ -327,22 +349,25 @@ export class TaskModalComponent implements OnInit {
     if (draft.priority    !== base.priority)    changes.priority    = draft.priority;
     if (draft.dueDate     !== base.dueDate)     changes.dueDate     = draft.dueDate;
     if (!sameIds(draft.assigneeIds, base.assigneeIds)) changes.assigneeIds = draft.assigneeIds;
+    if (!sameIds(draft.labelIds, base.labelIds))       changes.labelIds    = this.existingLabels(draft.labelIds);
     return changes;
   }
 
-  private labelsChanged(): boolean {
-    const original = new Set(this.task?.labels?.map((l) => l.label.id) ?? []);
-    const selected = this.selectedIds();
-    return original.size !== selected.size || [...selected].some((id) => !original.has(id));
+  /** The chosen labels still in the project's list: one deleted meanwhile is left out, not refused by the API. */
+  private existingLabels(ids: string[]): string[] {
+    const existing = new Set(this.labelService.labels().map((l) => l.id));
+    return ids.filter((id) => existing.has(id));
   }
 
   /**
    * Someone else saved the task after this modal loaded it. Read it again and keep the user's edits on top:
-   * fields the user did not touch take the new values, fields the user changed keep the user's value.
-   * The labels were already saved (they go first), so the new version has them.
+   * fields the user did not touch take the new values, fields the user changed keep the user's value
+   * (assignees and labels as whole lists). The project's labels are read again too: the new version may
+   * carry one created since.
    */
   private mergeLatest(mine: TaskDraft): void {
     const base = this.base!;
+    this.labelService.load(this.projectId).subscribe();
     this.taskService.reload(this.projectId, this.task!.id).subscribe({
       next: (res) => {
         const latest = res.data!;
@@ -360,7 +385,7 @@ export class TaskModalComponent implements OnInit {
           dueDate:     pick('dueDate') ?? '',
         });
         this.selectedAssigneeIds.set(new Set(sameIds(mine.assigneeIds, base.assigneeIds) ? theirs.assigneeIds : mine.assigneeIds));
-        this.selectedIds.set(new Set(latest.labels?.map((l) => l.label.id) ?? []));
+        this.selectedIds.set(new Set(sameIds(mine.labelIds, base.labelIds) ? theirs.labelIds : mine.labelIds));
 
         this.loading.set(false);
         this.error.set('Alguien más cambió esta tarea mientras la editabas. Ya ves sus cambios junto a los tuyos: revisa y vuelve a guardar.');
@@ -374,20 +399,6 @@ export class TaskModalComponent implements OnInit {
     this.taskService.removeFromSocket(this.task!.id);
     this.toast.error('Esta tarea ya no existe.');
     this.close();
-  }
-
-  private syncLabels(taskId: string): Observable<null> {
-    const original = new Set(this.task?.labels?.map((l) => l.label.id) ?? []);
-    const selected  = this.selectedIds();
-    // Only add labels that still exist in this project; removals are harmless even if the label is gone.
-    const existing = new Set(this.labelService.labels().map((l) => l.id));
-    const toAdd    = [...selected].filter((id) => !original.has(id) && existing.has(id));
-    const toRemove = [...original].filter((id) => !selected.has(id));
-    const calls = [
-      ...toAdd.map((id)    => this.labelService.addToTask(this.projectId, id, taskId)),
-      ...toRemove.map((id) => this.labelService.removeFromTask(this.projectId, id, taskId)),
-    ];
-    return calls.length ? forkJoin(calls).pipe(map(() => null)) : of(null);
   }
 
   async deleteTask(): Promise<void> {

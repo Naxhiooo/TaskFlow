@@ -21,9 +21,13 @@ export class LoginComponent {
   readonly unverified  = signal(false);
   /** Sent here because the session could not be renewed. */
   readonly expired: boolean;
+  /** Sent here right after deleting the account. */
+  readonly deleted: boolean;
 
   constructor(private fb: FormBuilder, private auth: AuthService, route: ActivatedRoute) {
-    this.expired = route.snapshot.queryParamMap.get('reason') === 'expired';
+    const reason = route.snapshot.queryParamMap.get('reason');
+    this.expired = reason === 'expired';
+    this.deleted = reason === 'deleted';
     this.form = this.fb.group({
       email:    ['', [Validators.required, Validators.email]],
       password: ['', Validators.required],

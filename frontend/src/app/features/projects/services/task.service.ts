@@ -2,6 +2,7 @@ import { Injectable, signal } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { EMPTY, catchError, finalize, map, tap } from 'rxjs';
 import {
+  IBulkTaskChange,
   IMyTask,
   ITask,
   ICreateTaskRequest,
@@ -99,6 +100,34 @@ export class TaskService {
     );
   }
 
+  /**
+   * One change to several tasks at once, all of them or none (the list's selection). Answers the tasks that changed,
+   * already applied to the board; those that already were so are left out.
+   */
+  bulkUpdate(projectId: string, taskIds: string[], change: IBulkTaskChange) {
+    return this.http.patch<IApiResponse<ITask[]>>(`${this.url(projectId)}/bulk`, { taskIds, ...change }).pipe(
+      map((res) => res.data ?? []),
+      tap((tasks) => this.tasks.update((list) => tasks.reduce((board, task) => this.merged(board, task), list))),
+    );
+  }
+
+  /** Deletes (archives) several tasks at once, all of them or none: `bulkRestore` brings them back until the purge. */
+  bulkDelete(projectId: string, taskIds: string[]) {
+    return this.http.delete(`${this.url(projectId)}/bulk`, { body: { taskIds } }).pipe(
+      tap(() => {
+        const gone = new Set(taskIds);
+        this.tasks.update((list) => list.filter((t) => !gone.has(t.id)));
+      }),
+    );
+  }
+
+  bulkRestore(projectId: string, taskIds: string[]) {
+    return this.http.post<IApiResponse<ITask[]>>(`${this.url(projectId)}/bulk/restore`, { taskIds }).pipe(
+      map((res) => res.data ?? []),
+      tap((tasks) => { if (projectId === this.boardProject) tasks.forEach((task) => this.upsert(task)); }),
+    );
+  }
+
   /** A new task: someone else's, or this user's own, whichever arrives first, the event or the answer. */
   addFromSocket(task: ITask): void {
     this.upsert(task);
@@ -110,6 +139,15 @@ export class TaskService {
 
   removeFromSocket(taskId: string): void {
     this.tasks.update((list) => list.filter((t) => t.id !== taskId));
+  }
+
+  /**
+   * Places of tasks on the board: those a move shifted in their column (the API sends them to every board of the
+   * project), or the cards a move here changes before it is saved. A place has no version: it always applies.
+   */
+  applyPlaces(places: Array<Pick<ITask, 'id' | 'position'> & Partial<Pick<ITask, 'status'>>>): void {
+    const byId = new Map(places.map((place) => [place.id, place]));
+    this.tasks.update((list) => list.map((t) => (byId.has(t.id) ? { ...t, ...byId.get(t.id) } : t)));
   }
 
   /** Adds the task, or applies this version of it if it is already on the board. */

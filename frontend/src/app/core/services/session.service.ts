@@ -6,8 +6,8 @@ import { NotificationService } from './notification.service';
 import { StorageService } from './storage.service';
 import { TokenRefreshService } from './token-refresh.service';
 
-/** Why a session ends: the user logged out, it could not be renewed, or another tab logged out. */
-export type SessionEnd = 'logout' | 'expired' | 'elsewhere';
+/** Why a session ends: the user logged out or deleted the account, it could not be renewed, or another tab logged out. */
+export type SessionEnd = 'logout' | 'deleted' | 'expired' | 'elsewhere';
 
 /**
  * What the signed-in user has open besides HTTP requests: the socket and the notifications. The session
@@ -59,7 +59,8 @@ export class SessionService {
 
     // A full load leaves nothing of this user in memory (notifications, projects, tasks) for whoever
     // signs in next in this tab.
-    const page = reason === 'expired' ? '/auth/login?reason=expired' : '/auth/login';
+    // The login page says why when it was not the user's own logout: the session expired, or the account is gone.
+    const page = reason === 'expired' || reason === 'deleted' ? `/auth/login?reason=${reason}` : '/auth/login';
     window.location.assign(this.location.prepareExternalUrl(page));
   }
 

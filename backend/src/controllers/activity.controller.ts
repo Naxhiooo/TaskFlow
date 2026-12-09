@@ -30,10 +30,12 @@ export const activityController = {
       const page  = Math.max(1, Number(req.query['page'])  || 1);
       const limit = Math.min(50, Number(req.query['limit']) || 20);
       const skip  = (page - 1) * limit;
+      // A task's history (the route checks it is an ID).
+      const entityId = typeof req.query['entityId'] === 'string' ? req.query['entityId'] : undefined;
 
       const [items, total] = await Promise.all([
-        activityRepository.findByProject(projectId, limit, skip),
-        activityRepository.countByProject(projectId),
+        activityRepository.findByProject(projectId, limit, skip, entityId),
+        activityRepository.countByProject(projectId, entityId),
       ]);
 
       // Enrich with user info from PostgreSQL

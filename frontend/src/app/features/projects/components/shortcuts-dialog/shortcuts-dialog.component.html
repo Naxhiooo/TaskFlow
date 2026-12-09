@@ -1,0 +1,23 @@
+<!-- The content of a CDK dialog, which the project's page opens with ? or its «Atajos» button. -->
+<div class="modal shortcuts-modal">
+  <div class="modal-header">
+    <h2 id="shortcuts-dialog-title">Atajos de teclado</h2>
+    <button type="button" class="btn-close" aria-label="Cerrar" (click)="ref.close()">✕</button>
+  </div>
+  <div class="modal-body">
+    <label class="shortcuts-switch">
+      <input type="checkbox" [checked]="shortcuts.enabled()" (change)="shortcuts.setEnabled($any($event.target).checked)" />
+      Atajos de una tecla: <kbd>N</kbd>, <kbd>/</kbd> y <kbd>?</kbd>
+    </label>
+    <p class="form-hint">Este navegador recuerda tu elección. Apágalos si un lector de pantalla o el control por voz ya usan esas teclas.</p>
+
+    <dl class="shortcuts-list">
+      <div><dt><kbd>N</kbd></dt><dd>Nueva tarea</dd></div>
+      <div><dt><kbd>/</kbd></dt><dd>Buscar en las tareas</dd></div>
+      <div><dt><kbd>?</kbd></dt><dd>Esta lista</dd></div>
+      <div><dt><kbd>Tab</kbd> y <kbd>Enter</kbd></dt><dd>Ir de tarjeta en tarjeta y abrir una</dd></div>
+      <div><dt><kbd>⋯</kbd> en una tarjeta</dt><dd>Moverla a otra columna, o subirla y bajarla en la suya</dd></div>
+      <div><dt><kbd>Esc</kbd></dt><dd>Cerrar un diálogo, un menú o una lista</dd></div>
+    </dl>
+  </div>
+</div>

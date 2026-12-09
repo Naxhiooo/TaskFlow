@@ -12,13 +12,40 @@
     <span class="task-list-count">
       {{ rows().length === taskService.tasks().length ? rows().length + ' tareas' : rows().length + ' de ' + taskService.tasks().length + ' tareas' }}
     </span>
-    <button type="button" class="btn btn-primary btn-sm" (click)="newTask.emit('TODO')">+ Nueva tarea</button>
+    <button type="button" class="btn btn-primary btn-sm task-list-new" (click)="newTask.emit('TODO')">+ Nueva tarea</button>
   </div>
+
+  <!-- Several tasks at once: what is chosen below, changed in one request (all of them or none). The buttons stay
+       enabled while a change is on its way (it ignores another): disabling the one that had the focus would drop it. -->
+  @if (chosen().length) {
+    <div class="task-bulk-bar" role="group" aria-label="Acciones para las tareas elegidas" [attr.aria-busy]="busy()">
+      <span class="task-bulk-count">{{ chosen().length === 1 ? '1 tarea elegida' : chosen().length + ' tareas elegidas' }}</span>
+      <button type="button" class="btn btn-ghost btn-sm" [cdkMenuTriggerFor]="statusMenu">
+        Estado <span aria-hidden="true">▾</span>
+      </button>
+      <button type="button" class="btn btn-ghost btn-sm" [cdkMenuTriggerFor]="priorityMenu">
+        Prioridad <span aria-hidden="true">▾</span>
+      </button>
+      <button type="button" class="btn btn-ghost btn-sm" [cdkMenuTriggerFor]="assignMenu" [disabled]="!members.length">
+        Asignar a <span aria-hidden="true">▾</span>
+      </button>
+      <button type="button" class="btn btn-ghost btn-sm" [cdkMenuTriggerFor]="unassignMenu" [disabled]="!chosenAssignees().length">
+        Quitar a <span aria-hidden="true">▾</span>
+      </button>
+      <button type="button" class="btn btn-danger btn-sm" (click)="deleteChosen()">Eliminar</button>
+      <button type="button" class="btn btn-ghost btn-sm task-bulk-clear" (click)="clearSelection()">Quitar selección</button>
+    </div>
+  }
 
   <div class="task-list-wrap">
     <table class="task-list">
       <thead>
         <tr>
+          <th scope="col" class="task-list-check">
+            <input type="checkbox" id="task-list-all" aria-label="Elegir todas las tareas de la lista"
+                   [checked]="allChosen()" [indeterminate]="chosen().length > 0 && !allChosen()"
+                   [disabled]="!choosable().length" (change)="toggleAll($any($event.target).checked)" />
+          </th>
           <th scope="col">Tarea</th>
           @for (col of columns; track col.key) {
             <th scope="col" [attr.aria-sort]="ariaSort(col.key)">
@@ -31,13 +58,17 @@
       </thead>
       <tbody>
         @for (task of rows(); track task.id) {
-          <tr>
+          <tr [class.task-list-row--chosen]="isChosen(task)">
+            <td class="task-list-check" [attr.title]="canChoose(task) ? null : 'Solo puedes elegir las tareas que creaste o que tienes asignadas'">
+              <input type="checkbox" [attr.aria-label]="'Elegir «' + task.title + '»'"
+                     [checked]="isChosen(task)" [disabled]="!canChoose(task)" (change)="toggle(task, $any($event.target).checked)" />
+            </td>
             <td class="task-list-main">
               <button type="button" class="task-list-title" (click)="openTask.emit(task)">{{ task.title }}</button>
               @if (task.labels?.length) {
                 <div class="task-labels">
                   @for (l of task.labels!; track l.label.id) {
-                    <span class="task-label-chip" [style.background-color]="l.label.color">{{ l.label.name }}</span>
+                    <span class="task-label-chip" [style.background-color]="l.label.color" [style.color]="l.label.color | textOn">{{ l.label.name }}</span>
                   }
                 </div>
               }
@@ -49,7 +80,7 @@
               </span>
             </td>
             <td>
-              <span class="priority-badge" [style.background-color]="task.priority | priorityLabel:'color'">{{ task.priority | priorityLabel }}</span>
+              <span class="priority-badge" [style.background-color]="task.priority | priorityLabel:'color'" [style.color]="(task.priority | priorityLabel:'color') | textOn">{{ task.priority | priorityLabel }}</span>
             </td>
             <td class="task-list-due" [class.due-date--overdue]="isOverdue(task)">
               @if (task.dueDate) {
@@ -80,7 +111,7 @@
           </tr>
         } @empty {
           <tr>
-            <td colspan="5" class="task-list-empty">
+            <td colspan="6" class="task-list-empty">
               {{ taskService.tasks().length ? 'Ninguna tarea coincide con los filtros.' : 'Este proyecto aún no tiene tareas.' }}
             </td>
           </tr>
@@ -89,3 +120,38 @@
     </table>
   </div>
 }
+
+<!-- The bar's menus: choosing an item applies it to every chosen task. -->
+<ng-template #statusMenu>
+  <div class="tf-menu" cdkMenu>
+    @for (status of statuses; track status) {
+      <button type="button" class="tf-menu-item" cdkMenuItem (cdkMenuItemTriggered)="setStatus(status)">{{ status | statusLabel }}</button>
+    }
+  </div>
+</ng-template>
+
+<ng-template #priorityMenu>
+  <div class="tf-menu" cdkMenu>
+    @for (priority of priorities; track priority) {
+      <button type="button" class="tf-menu-item" cdkMenuItem (cdkMenuItemTriggered)="setPriority(priority)">{{ priority | priorityLabel }}</button>
+    }
+  </div>
+</ng-template>
+
+<ng-template #assignMenu>
+  <div class="tf-menu" cdkMenu>
+    @for (member of members; track member.userId) {
+      <button type="button" class="tf-menu-item" cdkMenuItem (cdkMenuItemTriggered)="assign(member.userId, member.user?.name ?? '')">
+        {{ member.user?.name }}
+      </button>
+    }
+  </div>
+</ng-template>
+
+<ng-template #unassignMenu>
+  <div class="tf-menu" cdkMenu>
+    @for (person of chosenAssignees(); track person.userId) {
+      <button type="button" class="tf-menu-item" cdkMenuItem (cdkMenuItemTriggered)="unassign(person.userId, person.name)">{{ person.name }}</button>
+    }
+  </div>
+</ng-template>

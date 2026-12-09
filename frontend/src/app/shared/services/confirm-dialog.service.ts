@@ -1,4 +1,7 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
+import { Dialog } from '@angular/cdk/dialog';
+import { firstValueFrom } from 'rxjs';
+import { ConfirmDialogComponent } from '../components/confirm-dialog/confirm-dialog.component';
 
 export interface ConfirmOptions {
   title:         string;
@@ -9,37 +12,23 @@ export interface ConfirmOptions {
   requireText?:  string;
 }
 
-interface ConfirmState extends ConfirmOptions {
-  resolve: (v: boolean) => void;
-}
-
 @Injectable({ providedIn: 'root' })
 export class ConfirmDialogService {
-  readonly state = signal<ConfirmState | null>(null);
-  /** What the user has typed, when the dialog asks for text. */
-  readonly typed = signal('');
+  private readonly dialog = inject(Dialog);
 
+  /**
+   * Asks in a CDK dialog, above any other (the task's, say): an alertdialog, since it interrupts. The focus goes to
+   * its first control and comes back where it was. True only when confirmed: Escape and a click outside cancel.
+   */
   confirm(options: ConfirmOptions): Promise<boolean> {
-    this.typed.set('');
-    return new Promise((resolve) => {
-      this.state.set({
-        confirmLabel: 'Eliminar',
-        danger:       true,
-        ...options,
-        resolve,
-      });
+    const ref = this.dialog.open<boolean, ConfirmOptions>(ConfirmDialogComponent, {
+      data:            { confirmLabel: 'Eliminar', danger: true, ...options },
+      role:            'alertdialog',
+      ariaLabelledBy:  'confirm-dialog-title',
+      ariaDescribedBy: 'confirm-dialog-message',
+      panelClass:      ['tf-dialog-panel', 'tf-dialog-panel--small'],
+      backdropClass:   'tf-dialog-backdrop',
     });
-  }
-
-  /** Whether the dialog can be confirmed: always, unless it asks for text that has not been typed exactly. */
-  canConfirm(): boolean {
-    const required = this.state()?.requireText;
-    return required === undefined || this.typed().trim() === required.trim();
-  }
-
-  respond(value: boolean): void {
-    if (value && !this.canConfirm()) return;
-    this.state()?.resolve(value);
-    this.state.set(null);
+    return firstValueFrom(ref.closed).then((answer) => answer === true);
   }
 }

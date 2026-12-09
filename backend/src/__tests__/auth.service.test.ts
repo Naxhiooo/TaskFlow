@@ -2,9 +2,10 @@ import { authService, OAUTH_UNVERIFIED_EMAIL } from '../services/auth.service';
 import { userRepository } from '../repositories/user.repository';
 import { verificationRepository } from '../repositories/verification.repository';
 import { emailService } from '../services/email.service';
+import { emailQueue } from '../services/email-queue.service';
 import { projectService } from '../services/project.service';
 import { invitationRepository } from '../repositories/invitation.repository';
-import { comparePassword, hashPassword } from '../utils/hash.utils';
+import { comparePassword, hashPassword, verifyPassword } from '../utils/hash.utils';
 import { signAccessToken, signRefreshToken, verifyRefreshToken, sessionIdOf } from '../utils/jwt.utils';
 import { AppError } from '../middlewares/error.middleware';
 
@@ -12,6 +13,10 @@ import { AppError } from '../middlewares/error.middleware';
 jest.mock('../repositories/user.repository');
 jest.mock('../repositories/verification.repository');
 jest.mock('../services/email.service');
+// Starts each email at once and keeps a failure to itself, as the queue does (its own tests cover the retries).
+jest.mock('../services/email-queue.service', () => ({
+  emailQueue: { add: jest.fn((_what: string, send: () => unknown) => { Promise.resolve(send()).catch(() => undefined); }) },
+}));
 jest.mock('../services/project.service');
 jest.mock('../repositories/invitation.repository');
 jest.mock('../utils/hash.utils');
@@ -42,11 +47,54 @@ const mockUser = {
 describe('authService.register', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it('throws 409 if email already exists', async () => {
-    (userRepository.findByEmail as jest.Mock).mockResolvedValue(mockUser);
+  // Each case uses its own account: the notices sent are counted per account for the whole file.
+  const verified = (id: string, changes: Partial<typeof mockUser> = {}) => {
+    const user = { ...mockUser, id, ...changes };
+    (userRepository.findByEmail as jest.Mock).mockResolvedValue(user);
+    return user;
+  };
 
-    await expect(authService.register({ name: 'Test', email: 'demo@taskflow.dev', password: '123456' }))
-      .rejects.toThrow(new AppError('Email already in use', 409));
+  it('answers like a new registration for an address with an account, and emails its owner how to sign in', async () => {
+    const user = verified('user-existing');
+
+    const result = await authService.register({ name: 'Test', email: user.email, password: 'Propia1234' });
+
+    expect(result.message).toMatch(/verificación/i);
+    // As costly as a real registration.
+    expect(hashPassword).toHaveBeenCalledWith('Propia1234');
+    expect(emailQueue.add).toHaveBeenCalledWith('Account exists notice', expect.any(Function));
+    expect(emailService.sendAccountExistsEmail).toHaveBeenCalledWith(user.email, user.name, { signsInWith: 'password', invitationToken: undefined });
+    expect(userRepository.create).not.toHaveBeenCalled();
+    expect(emailService.sendVerificationEmail).not.toHaveBeenCalled();
+  });
+
+  it('tells the owner of an account without a password to sign in with its provider', async () => {
+    const user = verified('user-social', { passwordHash: null as unknown as string, provider: 'GITHUB' });
+
+    await authService.register({ name: 'Test', email: user.email, password: 'Propia1234' });
+
+    expect(emailService.sendAccountExistsEmail).toHaveBeenCalledWith(user.email, user.name, { signsInWith: 'GITHUB', invitationToken: undefined });
+  });
+
+  it('adds an open invitation to that address, so its owner can accept it after signing in', async () => {
+    const user = verified('user-invited');
+    (invitationRepository.findByToken as jest.Mock).mockResolvedValue({
+      token: 'inv-token', email: user.email, status: 'PENDING', expiresAt: new Date(Date.now() + 60_000),
+    });
+
+    await authService.register({ name: 'Test', email: user.email, password: 'Propia1234', invitationToken: 'inv-token' });
+
+    expect(emailService.sendAccountExistsEmail).toHaveBeenCalledWith(user.email, user.name, { signsInWith: 'password', invitationToken: 'inv-token' });
+  });
+
+  it('asks to wait, as for registering again too soon, instead of emailing the owner twice in a row', async () => {
+    const user = verified('user-twice');
+
+    await authService.register({ name: 'Test', email: user.email, password: 'Propia1234' });
+    await expect(authService.register({ name: 'Test', email: user.email, password: 'Propia1234' }))
+      .rejects.toMatchObject({ statusCode: 429 });
+
+    expect(emailService.sendAccountExistsEmail).toHaveBeenCalledTimes(1);
   });
 
   it('creates user, sends verification email, and returns success message', async () => {
@@ -59,8 +107,23 @@ describe('authService.register', () => {
     const result = await authService.register({ name: 'Alex Demo', email: 'demo@taskflow.dev', password: 'Demo1234!' });
 
     expect(userRepository.create).toHaveBeenCalledTimes(1);
+    expect(emailQueue.add).toHaveBeenCalledWith('Verification', expect.any(Function));
     expect(emailService.sendVerificationEmail).toHaveBeenCalledWith('demo@taskflow.dev', 'Alex Demo', 'verify-token', undefined);
     expect(result.message).toMatch(/verificación/i);
+  });
+
+  it('answers without waiting for the verification email, nor failing with it', async () => {
+    (userRepository.findByEmail as jest.Mock).mockResolvedValue(null);
+    (userRepository.create as jest.Mock).mockResolvedValue(mockUser);
+    (verificationRepository.create as jest.Mock).mockResolvedValue({ token: 'verify-token' });
+    const register = () => authService.register({ name: 'Alex Demo', email: 'demo@taskflow.dev', password: 'Demo1234!' });
+
+    // An SMTP server that never answers…
+    (emailService.sendVerificationEmail as jest.Mock).mockReturnValueOnce(new Promise(() => undefined));
+    await expect(register()).resolves.toEqual({ message: expect.stringMatching(/verificación/i) });
+    // …and one that refuses the email.
+    (emailService.sendVerificationEmail as jest.Mock).mockRejectedValueOnce(new Error('SMTP caído'));
+    await expect(register()).resolves.toEqual({ message: expect.stringMatching(/verificación/i) });
   });
 });
 
@@ -101,38 +164,56 @@ describe('authService.register — through an invitation', () => {
 describe('authService.login', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it('throws 401 if user not found', async () => {
+  // The answer to a wrong password: every case below that does not prove the password gets exactly this one.
+  const wrongPassword = async () => {
+    (userRepository.findByEmail as jest.Mock).mockResolvedValue(mockUser);
+    (verifyPassword as jest.Mock).mockResolvedValue(false);
+    return authService.login({ email: mockUser.email, password: 'wrong' }).catch((err: AppError) => err);
+  };
+
+  it('answers 401 if the password does not match', async () => {
+    const err = await wrongPassword();
+
+    expect(err).toMatchObject({ statusCode: 401, message: expect.stringMatching(/contraseña incorrectos/) });
+    expect(verifyPassword).toHaveBeenCalledWith('wrong', 'hashed-password');
+  });
+
+  it('answers as for a wrong password when there is no account, after checking the password all the same', async () => {
+    const expected = await wrongPassword();
+    jest.clearAllMocks();
     (userRepository.findByEmail as jest.Mock).mockResolvedValue(null);
+    (verifyPassword as jest.Mock).mockResolvedValue(false);
 
-    await expect(authService.login({ email: 'nobody@x.com', password: '123' }))
-      .rejects.toThrow(new AppError('Invalid credentials', 401));
+    await expect(authService.login({ email: 'nobody@x.com', password: '123' })).rejects.toEqual(expected);
+    expect(verifyPassword).toHaveBeenCalledWith('123', undefined);
   });
 
-  it('throws 401 if user has no password (OAuth account)', async () => {
-    (userRepository.findByEmail as jest.Mock).mockResolvedValue({ ...mockUser, passwordHash: null });
+  it('answers as for a wrong password when the account signs in with Google or GitHub', async () => {
+    const expected = await wrongPassword();
+    jest.clearAllMocks();
+    (userRepository.findByEmail as jest.Mock).mockResolvedValue({ ...mockUser, passwordHash: null, provider: 'GOOGLE' });
+    (verifyPassword as jest.Mock).mockResolvedValue(false);
 
-    await expect(authService.login({ email: mockUser.email, password: '123' }))
-      .rejects.toThrow(AppError);
+    await expect(authService.login({ email: mockUser.email, password: '123' })).rejects.toEqual(expected);
+    expect(verifyPassword).toHaveBeenCalledWith('123', null);
   });
 
-  it('throws 403 if email not verified', async () => {
+  it('says the account is unverified only to who knows its password', async () => {
+    const expected = await wrongPassword();
     (userRepository.findByEmail as jest.Mock).mockResolvedValue({ ...mockUser, emailVerified: false });
 
+    (verifyPassword as jest.Mock).mockResolvedValue(false);
+    await expect(authService.login({ email: mockUser.email, password: 'wrong' })).rejects.toEqual(expected);
+
+    (verifyPassword as jest.Mock).mockResolvedValue(true);
     await expect(authService.login({ email: mockUser.email, password: 'Demo1234!' }))
       .rejects.toThrow(new AppError('Debes verificar tu correo antes de iniciar sesión. Revisa tu bandeja de entrada.', 403));
-  });
-
-  it('throws 401 if password does not match', async () => {
-    (userRepository.findByEmail as jest.Mock).mockResolvedValue(mockUser);
-    (comparePassword as jest.Mock).mockResolvedValue(false);
-
-    await expect(authService.login({ email: mockUser.email, password: 'wrong' }))
-      .rejects.toThrow(new AppError('Invalid credentials', 401));
+    expect(userRepository.saveRefreshToken).not.toHaveBeenCalled();
   });
 
   it('returns user and tokens on success', async () => {
     (userRepository.findByEmail as jest.Mock).mockResolvedValue(mockUser);
-    (comparePassword as jest.Mock).mockResolvedValue(true);
+    (verifyPassword as jest.Mock).mockResolvedValue(true);
     (userRepository.saveRefreshToken as jest.Mock).mockResolvedValue(undefined);
 
     const result = await authService.login({ email: mockUser.email, password: 'Demo1234!' });
@@ -148,7 +229,7 @@ describe('authService.login', () => {
 
   it('starts a new session: both tokens carry the same new session id', async () => {
     (userRepository.findByEmail as jest.Mock).mockResolvedValue(mockUser);
-    (comparePassword as jest.Mock).mockResolvedValue(true);
+    (verifyPassword as jest.Mock).mockResolvedValue(true);
 
     await authService.login({ email: mockUser.email, password: 'Demo1234!' });
 
@@ -248,11 +329,13 @@ describe('authService.register — accounts that were never verified', () => {
     expect(emailService.sendVerificationEmail).toHaveBeenCalledWith(pending.email, 'Dueña real', 'nuevo-token', undefined);
   });
 
-  it('answers 409 if the account was verified in the meantime', async () => {
+  it('answers as usual, and sends nothing, if the account was verified in the meantime', async () => {
     (userRepository.replacePendingRegistration as jest.Mock).mockResolvedValue({ count: 0 });
 
-    await expect(authService.register({ name: 'X', email: pending.email, password: 'Propia1234' }))
-      .rejects.toThrow(new AppError('Email already in use', 409));
+    const result = await authService.register({ name: 'X', email: pending.email, password: 'Propia1234' });
+
+    expect(result.message).toMatch(/verificación/i);
+    expect(verificationRepository.create).not.toHaveBeenCalled();
     expect(emailService.sendVerificationEmail).not.toHaveBeenCalled();
   });
 });

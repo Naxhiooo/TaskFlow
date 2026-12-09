@@ -7,6 +7,10 @@ export const prisma =
   globalForPrisma.prisma ??
   new PrismaClient({
     log: env.node === 'development' ? ['query', 'warn', 'error'] : ['error'],
+    // A transaction waits for a free connection as long as any other query does (pool_timeout, 10 s), not the 2 s
+    // Prisma gives it by default: new tasks and moves into one column queue behind each other, and opening a
+    // connection can take 2 s by itself (on Windows, `localhost` tries IPv6 first).
+    transactionOptions: { maxWait: 10_000 },
   });
 
 if (env.node !== 'production') {

@@ -123,7 +123,7 @@
 | Cache | Redis 7 via ioredis | Rate limiting |
 | Real-time | Socket.io 4 | Project rooms, task events, notifications |
 | Auth | JWT + Passport.js OAuth2 | Access 15 min / Refresh 7 d |
-| Email | Nodemailer (SMTP) | Invitation + verification emails |
+| Email | Nodemailer (SMTP); Mailpit in development | Invitations, account emails, reminders; retried when they fail |
 | File uploads | Multer | Avatar images |
 | Testing | Jest + ts-jest | Unit tests for services (27 tests) |
 
@@ -197,7 +197,7 @@ taskflow/
 ### Prerequisites
 
 - **Node.js 20+**
-- **Docker + Docker Compose** (for the databases)
+- **Docker + Docker Compose** (for the databases and the test inbox)
 
 ### 1 — Configure
 
@@ -206,7 +206,7 @@ cd backend
 cp .env.example .env
 ```
 
-Edit `backend/.env`: generate the two JWT secrets, choose the database passwords (the same one in `POSTGRES_PASSWORD` and `DATABASE_URL`, and in `MONGO_PASSWORD` and `MONGO_URI`), and add the SMTP account. The Google and GitHub keys are optional: the sign-in pages only show the providers that have them. The API checks this file when it starts, and lists anything missing or still set to an example value.
+Edit `backend/.env`: generate the two JWT secrets, choose the database passwords (the same one in `POSTGRES_PASSWORD` and `DATABASE_URL`, and in `MONGO_PASSWORD` and `MONGO_URI`). As it comes, email goes to Mailpit (step 2) and never reaches a real inbox; to send real emails, set an SMTP account instead. The Google and GitHub keys are optional: the sign-in pages only show the providers that have them. The API checks this file when it starts, and lists anything missing or still set to an example value.
 
 ### 2 — Start the databases
 
@@ -216,7 +216,7 @@ From the repository root:
 docker compose --env-file backend/.env up -d
 ```
 
-Starts PostgreSQL, MongoDB, and Redis with the credentials from `backend/.env`. They listen on 127.0.0.1 only, so other machines on the network cannot reach them.
+Starts PostgreSQL, MongoDB, Redis and Mailpit with the credentials from `backend/.env`. Mailpit keeps every email the API sends, the verification and password links included: read them at http://localhost:8025. They listen on 127.0.0.1 only, so other machines on the network cannot reach them.
 
 ### 3 — Backend
 
@@ -278,6 +278,8 @@ Base URL: `http://localhost:3000/api/v1`
 | Invitations | POST | `/projects/invitations/accept`, `/invitations/decline` |
 | Tasks | GET / POST | `/projects/:id/tasks` |
 | Task | GET / PUT / DELETE | `/projects/:id/tasks/:taskId` |
+| Several tasks | PATCH / DELETE | `/projects/:id/tasks/bulk` (`taskIds`, up to 500, plus `status`, `priority`, `assign` or `unassign`; all of them or none) |
+| Restore | POST | `/projects/:id/tasks/:taskId/restore`, `/projects/:id/tasks/bulk/restore` |
 | Comments | GET / POST / PATCH / DELETE | `/projects/:id/tasks/:taskId/comments` |
 | Labels | GET / POST / PATCH / DELETE | `/projects/:id/labels` |
 | Label ↔ Task | POST / DELETE | `/projects/:id/labels/:labelId/tasks/:taskId` |
@@ -285,7 +287,9 @@ Base URL: `http://localhost:3000/api/v1`
 | Activity CSV | GET | `/projects/:id/activity/export` |
 | Stats | GET | `/projects/:id/stats` |
 | Notifications | GET / PATCH | `/notifications`, `/notifications/:id/read`, `/notifications/read-all` |
-| User | PATCH / POST | `/users/me`, `/users/me/password`, `/users/me/avatar` |
+| User | GET / PATCH / DELETE | `/users/me` (PATCH takes the avatar too; DELETE deletes the account) |
+| Password | PATCH | `/users/me/password` |
+| Notification settings | GET / PUT | `/users/me/notification-preferences` |
 
 ---
 
@@ -333,6 +337,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.production up -d --bui
 - In Google and GitHub, register `<APP_URL>/api/v1/auth/google/callback` and `<APP_URL>/api/v1/auth/github/callback`.
 - Avatars live in the `uploads` volume: back it up along with the databases.
 - The API runs its daily jobs itself, from `JOBS_HOUR` in `JOBS_TIME_ZONE`: the purge of the projects and tasks deleted more than 30 days ago (until then their owners can restore them), and the due-date reminders (a notification for each task due that day or overdue, and one email per person; each person can turn them off in their profile). With several API instances, a PostgreSQL advisory lock runs each job on one of them at a time, and every job is safe to run twice. They are on in production; elsewhere only with `JOBS_ENABLED=true`, since the reminders email everyone in the database.
+- The API checks the SMTP server when it starts, and logs it if it does not answer or refuses the credentials. The account emails and the reminders go out from a queue in memory, after the answer, the account emails first: one that fails is tried again after 30 s, 2 min and 10 min, and then given up, in the error log. What is still in the queue when the API stops is lost, and the shutdown logs it. Invitations go out during the request, so the inviter learns whether they did.
 
 ---
 

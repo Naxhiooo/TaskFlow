@@ -1,5 +1,6 @@
 import { Role } from '@prisma/client';
 import { prisma } from '../config/database.config';
+import { notificationRepository } from './notification.repository';
 import crypto from 'crypto';
 
 const EXPIRY_DAYS = 7;
@@ -60,8 +61,30 @@ export const invitationRepository = {
   extend: (id: string) =>
     prisma.projectInvitation.update({ where: { id }, data: { expiresAt: expiryFromNow() } }),
 
-  delete: (id: string) =>
-    prisma.projectInvitation.delete({ where: { id } }),
+  /**
+   * Cancels a pending invitation: it goes, and with it the invitee's notification that offered it (their bell would
+   * still offer to accept it), both or neither. False when it was no longer pending: accepted or declined meanwhile.
+   */
+  cancel: (id: string): Promise<boolean> =>
+    prisma.$transaction(async (tx) => {
+      const { count } = await tx.projectInvitation.deleteMany({ where: { id, status: 'PENDING' } });
+      if (count) await notificationRepository.deleteForInvitation(id, tx);
+      return count > 0;
+    }),
+
+  /**
+   * Accepts a pending invitation and adds the member, both or neither. 'gone': it was no longer pending (accepted,
+   * declined or cancelled meanwhile; accepted twice at once, it joins once). 'member': they were a member already, and
+   * it is accepted all the same. 'joined': they are a member now.
+   */
+  accept: (id: string, projectId: string, userId: string, role: Role): Promise<'joined' | 'member' | 'gone'> =>
+    prisma.$transaction(async (tx) => {
+      const { count } = await tx.projectInvitation.updateMany({ where: { id, status: 'PENDING' }, data: { status: 'ACCEPTED' } });
+      if (!count) return 'gone';
+      if (await tx.projectMember.findUnique({ where: { projectId_userId: { projectId, userId } } })) return 'member';
+      await tx.projectMember.create({ data: { projectId, userId, role } });
+      return 'joined';
+    }),
 
   updateStatus: (id: string, status: 'ACCEPTED' | 'DECLINED') =>
     prisma.projectInvitation.update({ where: { id }, data: { status } }),

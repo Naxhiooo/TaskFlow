@@ -100,5 +100,43 @@
     <!-- ── Notificaciones ─────────────────────────────── -->
     <app-notification-settings />
 
+    <!-- ── Eliminar cuenta ─────────────────────────────── -->
+    <div class="profile-section profile-section--danger">
+      <div class="profile-section-header">
+        <h2 class="profile-section-title">Eliminar cuenta</h2>
+        <p class="profile-section-sub">Para siempre: no se puede deshacer.</p>
+      </div>
+
+      <div class="profile-section-body">
+        <p class="profile-delete-text">
+          Sales de todos tus proyectos y se borran tu nombre, tu correo, tu foto, tus avisos y tus preferencias.
+          Tus tareas y comentarios se quedan en sus proyectos, firmados como «Usuario eliminado».
+          Si eres dueño de un proyecto, antes transfiérelo a otro miembro o elimínalo.
+        </p>
+
+        <div class="form-group">
+          @if (hasPassword()) {
+            <label class="form-label" for="delete-confirmation">Tu contraseña</label>
+            <input id="delete-confirmation" class="form-input" type="password" autocomplete="current-password"
+              [ngModel]="deleteConfirmation()" (ngModelChange)="deleteConfirmation.set($event)" />
+          } @else {
+            <label class="form-label" for="delete-confirmation">Escribe tu correo para confirmar</label>
+            <input id="delete-confirmation" class="form-input" type="email" autocomplete="off" [placeholder]="user()?.email ?? ''"
+              [ngModel]="deleteConfirmation()" (ngModelChange)="deleteConfirmation.set($event)" />
+          }
+        </div>
+
+        @if (deleteError()) {
+          <p class="profile-feedback" role="alert">{{ deleteError() }}</p>
+        }
+
+        <div class="profile-actions">
+          <button type="button" class="btn btn-danger" [disabled]="deleting() || !deleteConfirmation().trim()" (click)="deleteAccount()">
+            {{ deleting() ? 'Eliminando…' : 'Eliminar mi cuenta' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
   </div>
 </div>

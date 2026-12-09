@@ -10,14 +10,22 @@ import { LoadErrorComponent } from '../../../../shared/components/load-error/loa
 
 type Changes = Record<string, { from: unknown; to: unknown }>;
 
+/** The text items of a list in an entry's metadata (names of people or labels). */
+const textList = (value: unknown): string[] =>
+  (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && v !== '') : []);
+
 @Component({
   selector: 'app-activity-feed',
   standalone: true,
   imports: [DateFormatPipe, InitialsPipe, LoadErrorComponent],
+  // Each feed keeps its own list: the project's and a task's history can be open at once.
+  providers: [ActivityService],
   templateUrl: './activity-feed.component.html',
 })
 export class ActivityFeedComponent implements OnInit, OnDestroy {
   @Input() projectId!: string;
+  /** Only the entries about this task: its history, in its modal. */
+  @Input() entityId?: string;
 
   constructor(public activityService: ActivityService, private toast: ToastService) {}
 
@@ -27,7 +35,7 @@ export class ActivityFeedComponent implements OnInit, OnDestroy {
 
   reload(): void {
     this.activityService.reset();
-    this.activityService.load(this.projectId).subscribe();
+    this.activityService.load(this.projectId, 1, this.entityId).subscribe();
   }
 
   ngOnDestroy(): void {
@@ -35,7 +43,26 @@ export class ActivityFeedComponent implements OnInit, OnDestroy {
   }
 
   loadMore(): void {
-    this.activityService.load(this.projectId, this.activityService.page() + 1).subscribe();
+    this.activityService.load(this.projectId, this.activityService.page() + 1, this.entityId).subscribe();
+  }
+
+  /** Who an entry assigned to the task ('added') or took off it ('removed'). */
+  people(item: IActivity, key: 'added' | 'removed'): string[] {
+    return textList(item.metadata?.[key]);
+  }
+
+  /** The labels a change put on the task and the ones it took off, by name. */
+  labelChanges(item: IActivity): { added: string[]; removed: string[] } | null {
+    const change = this.getChanges(item)['labels'];
+    if (!change) return null;
+    const from = textList(change.from);
+    const to   = textList(change.to);
+    return { added: to.filter((name) => !from.includes(name)), removed: from.filter((name) => !to.includes(name)) };
+  }
+
+  /** The start of a text the entry quotes: a comment, or a new description. */
+  quote(value: unknown): string | null {
+    return typeof value === 'string' && value.trim() ? value : null;
   }
 
   exportCsv(): void {
@@ -82,13 +109,15 @@ export class ActivityFeedComponent implements OnInit, OnDestroy {
       case 'task.restored':       return 'restauró la tarea';
       case 'project.archived':    return 'eliminó el proyecto';
       case 'project.restored':    return 'restauró el proyecto';
-      case 'task.assigned':       return 'asignó';
+      case 'task.assigned':       return 'cambió los asignados de';
       case 'task.updated':
         if (keys.length === 1) {
           switch (keys[0]) {
             case 'priority':   return 'cambió la prioridad de';
             case 'title':      return 'renombró la tarea';
+            // Older entries listed who was assigned among the changes.
             case 'assigneeIds': return 'cambió los asignados de';
+            case 'labels':     return 'cambió las etiquetas de';
             case 'dueDate':    return 'cambió la fecha límite de';
             case 'description': return 'actualizó la descripción de';
           }

@@ -19,10 +19,12 @@ const nested  = { members: { create: [{ role: 'OWNER', user: { connect: { email:
 
 // ── Tests ──────────────────────────────────────────────────────────────
 describe('projectRepository', () => {
-  it('create copies only the project columns, whatever object it receives', async () => {
-    await projectRepository.create({ name: 'Web', description: 'd', slug: 'web-1', ...nested } as never);
+  it('create copies only the project columns, whatever object it receives, and adds its owner in the same write', async () => {
+    await projectRepository.create({ name: 'Web', description: 'd', slug: 'web-1', ...nested } as never, USER);
 
-    expect(prisma.project.create).toHaveBeenCalledWith({ data: { name: 'Web', description: 'd', slug: 'web-1' } });
+    expect(prisma.project.create).toHaveBeenCalledWith({
+      data: { name: 'Web', description: 'd', slug: 'web-1', members: { create: { userId: USER, role: 'OWNER' } } },
+    });
   });
 
   it('update copies only name and description', async () => {

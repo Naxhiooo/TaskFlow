@@ -1,0 +1,14 @@
+import { Component, inject } from '@angular/core';
+import { DialogRef } from '@angular/cdk/dialog';
+import { KeyboardShortcutsService } from '../../services/keyboard-shortcuts.service';
+
+/** The list of the project page's keyboard shortcuts, with the switch that turns the single-key ones off. */
+@Component({
+  selector: 'app-shortcuts-dialog',
+  standalone: true,
+  templateUrl: './shortcuts-dialog.component.html',
+})
+export class ShortcutsDialogComponent {
+  readonly shortcuts = inject(KeyboardShortcutsService);
+  readonly ref = inject(DialogRef);
+}
