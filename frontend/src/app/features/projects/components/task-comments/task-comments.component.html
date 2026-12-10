@@ -21,10 +21,10 @@
               <span class="comment-date">{{ comment.createdAt | dateFormat:'relative' }}</span>
               @if (editingId() !== comment.id) {
                 @if (isOwn(comment)) {
-                  <button type="button" class="btn-icon" (click)="startEdit(comment)" title="Editar" aria-label="Editar el comentario">✏️</button>
+                  <button type="button" class="btn-icon" (click)="startEdit(comment)" title="Editar" aria-label="Editar el comentario"><app-icon name="pencil" /></button>
                 }
                 @if (canDelete(comment)) {
-                  <button type="button" class="btn-icon danger" (click)="delete(comment.id)" title="Eliminar" aria-label="Eliminar el comentario">✕</button>
+                  <button type="button" class="btn-icon danger" (click)="delete(comment.id)" title="Eliminar" aria-label="Eliminar el comentario"><app-icon name="trash-2" /></button>
                 }
               }
             </div>

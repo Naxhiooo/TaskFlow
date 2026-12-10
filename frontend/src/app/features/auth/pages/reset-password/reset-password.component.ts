@@ -4,6 +4,7 @@ import { AbstractControl, FormBuilder, FormGroup, ReactiveFormsModule, Validatio
 import { HttpErrorResponse } from '@angular/common/http';
 import { AuthService } from '../../services/auth.service';
 import { parseApiError } from '../../../../shared/utils/api-error.utils';
+import { IconComponent } from '../../../../shared/components/icon/icon.component';
 
 const samePasswords = (group: AbstractControl): ValidationErrors | null =>
   group.get('password')?.value === group.get('confirm')?.value ? null : { mismatch: true };
@@ -13,7 +14,7 @@ const samePasswords = (group: AbstractControl): ValidationErrors | null =>
 @Component({
   selector: 'app-reset-password',
   standalone: true,
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink, IconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './reset-password.component.html',
 })

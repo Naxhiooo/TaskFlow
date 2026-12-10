@@ -18,7 +18,7 @@
               <div class="profile-avatar-placeholder">{{ user()?.name | initials }}</div>
             }
             <label class="profile-avatar-edit" title="Cambiar foto">
-              📷
+              <app-icon name="camera" label="Cambiar foto" />
               <input type="file" accept="image/*" class="profile-file-input" (change)="onFileChange($event)" />
             </label>
           </div>

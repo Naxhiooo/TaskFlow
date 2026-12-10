@@ -11,21 +11,21 @@
 
     @if (expired && !globalError()) {
       <div class="alert alert-info">
-        <span class="alert-icon">ℹ</span>
+        <app-icon class="alert-icon" name="info" />
         Tu sesión expiró. Inicia sesión de nuevo para volver a donde estabas.
       </div>
     }
 
     @if (deleted && !globalError()) {
       <div class="alert alert-info" role="status">
-        <span class="alert-icon">ℹ</span>
+        <app-icon class="alert-icon" name="info" />
         Tu cuenta fue eliminada.
       </div>
     }
 
     @if (globalError()) {
       <div class="alert alert-error">
-        <span class="alert-icon">⚠</span>
+        <app-icon class="alert-icon" name="circle-alert" />
         {{ globalError() }}
         @if (unverified()) {
           <a routerLink="/auth/check-email" [queryParams]="{ email: form.value.email }" class="alert-link">

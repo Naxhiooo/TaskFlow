@@ -1,6 +1,6 @@
 <div class="notif-bell-wrapper">
   <button class="notif-bell" (click)="toggle()" [class.notif-bell--active]="open()">
-    🔔
+    <app-icon name="bell" label="Notificaciones" />
     @if (notifService.unreadCount() > 0) {
       <span class="notif-badge">{{ notifService.unreadCount() > 9 ? '9+' : notifService.unreadCount() }}</span>
     }
@@ -18,7 +18,7 @@
       <ul class="notif-list">
         @for (n of notifService.notifications(); track n.id) {
           <li class="notif-item" [class.notif-item--unread]="!n.read" [class.notif-item--static]="!canOpen(n)" (click)="onNotifClick(n)">
-            <span class="notif-icon">{{ icon(n.type) }}</span>
+            <app-icon class="notif-icon" [name]="icon(n.type)" />
             <div class="notif-content">
               <p class="notif-title">{{ n.title }}</p>
               <p class="notif-body">{{ n.body }}</p>

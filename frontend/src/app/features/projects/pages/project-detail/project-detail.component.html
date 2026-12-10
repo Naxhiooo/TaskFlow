@@ -10,35 +10,35 @@
           class="tab-btn"
           [class.active]="activeTab === 'board'"
           (click)="activeTab = 'board'">
-          📋 Tablero
+          <app-icon name="kanban" /> Tablero
         </button>
         <button
           class="tab-btn"
           [class.active]="activeTab === 'list'"
           (click)="activeTab = 'list'">
-          📄 Lista
+          <app-icon name="list" /> Lista
         </button>
         <button
           class="tab-btn"
           [class.active]="activeTab === 'stats'"
           (click)="activeTab = 'stats'">
-          📊 Estadísticas
+          <app-icon name="chart-column" /> Estadísticas
         </button>
         <button
           class="tab-btn"
           [class.active]="activeTab === 'members'"
           (click)="activeTab = 'members'">
-          👥 Miembros
+          <app-icon name="users" /> Miembros
         </button>
         <button
           class="tab-btn"
           [class.active]="activeTab === 'activity'"
           (click)="activeTab = 'activity'">
-          🕒 Actividad
+          <app-icon name="history" /> Actividad
         </button>
       </div>
       <button type="button" class="btn btn-ghost btn-shortcuts" aria-haspopup="dialog" (click)="openShortcuts()">
-        <span aria-hidden="true">⌨</span> Atajos
+        <app-icon name="keyboard" /> Atajos
       </button>
     </header>
 

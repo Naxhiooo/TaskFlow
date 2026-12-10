@@ -8,11 +8,12 @@ import { ThemeService } from '../../core/services/theme.service';
 import { InitialsPipe } from '../../shared/pipes/initials.pipe';
 import { ToastComponent } from '../../shared/components/toast/toast.component';
 import { NotificationBellComponent } from '../../shared/components/notification-bell/notification-bell.component';
+import { IconComponent } from '../../shared/components/icon/icon.component';
 
 @Component({
   selector: 'app-main-layout',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, InitialsPipe, ToastComponent, NotificationBellComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, InitialsPipe, ToastComponent, NotificationBellComponent, IconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './main-layout.component.html',
 })

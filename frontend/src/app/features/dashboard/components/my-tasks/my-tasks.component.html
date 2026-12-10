@@ -13,13 +13,13 @@
       }
     </div>
   } @else if (!tasks()!.length) {
-    <p class="my-tasks-empty">No tienes tareas pendientes asignadas. 🎉</p>
+    <p class="my-tasks-empty">No tienes tareas pendientes asignadas. <app-icon name="party-popper" /></p>
   } @else {
     <div class="my-tasks-grid">
       @for (section of sections(); track section.key) {
         <div class="my-tasks-group" [class.my-tasks-group--overdue]="section.overdue && section.tasks.length">
           <h3 class="my-tasks-group-title">
-            @if (section.overdue && section.tasks.length) { <span aria-hidden="true">⚠ </span> }{{ section.title }}
+            @if (section.overdue && section.tasks.length) { <app-icon name="triangle-alert" /> }{{ section.title }}
             <span class="my-tasks-count">{{ section.tasks.length }}</span>
           </h3>
           @if (section.tasks.length) {

@@ -18,17 +18,17 @@
       title="Tareas sin terminar cuyo día de vencimiento ya pasó"
       (click)="showTasks.emit({ due: 'overdue' })">
       <span class="stats-kpi-value" [class.stats-kpi-value--danger]="s.overdueTasks > 0">
-        @if (s.overdueTasks > 0) { <span aria-hidden="true">⚠ </span> }{{ s.overdueTasks }}
+        @if (s.overdueTasks > 0) { <app-icon class="stats-kpi-icon" name="triangle-alert" /> }{{ s.overdueTasks }}
       </span>
       <span class="stats-kpi-label">Vencidas</span>
-      @if (s.overdueTasks > 0) { <span class="stats-kpi-hint">Ver en la lista →</span> }
+      @if (s.overdueTasks > 0) { <span class="stats-kpi-hint">Ver en la lista <app-icon name="arrow-right" /></span> }
     </button>
     <button type="button" class="stats-kpi stats-kpi--link" [disabled]="!s.dueSoonTasks"
       title="Tareas sin terminar que vencen hoy o en los próximos 7 días"
       (click)="showTasks.emit({ due: 'soon' })">
       <span class="stats-kpi-value" style="color: var(--color-warning-text)">{{ s.dueSoonTasks }}</span>
       <span class="stats-kpi-label">Vencen en 7 días</span>
-      @if (s.dueSoonTasks > 0) { <span class="stats-kpi-hint">Ver en la lista →</span> }
+      @if (s.dueSoonTasks > 0) { <span class="stats-kpi-hint">Ver en la lista <app-icon name="arrow-right" /></span> }
     </button>
     <div class="stats-kpi" title="Tareas que pasaron a Completado en los últimos 7 días y siguen ahí">
       <span class="stats-kpi-value">{{ s.completedLast7Days }}</span>
@@ -178,7 +178,7 @@
               @if (m.overdueTasks > 0) {
                 <button type="button" class="workload-overdue" (click)="showTasks.emit({ assigneeId: m.userId, due: 'overdue' })"
                   [attr.aria-label]="overdueLabel(m)">
-                  <span aria-hidden="true">⚠</span> {{ count(m.overdueTasks, 'vencida') }}
+                  <app-icon name="triangle-alert" /> {{ count(m.overdueTasks, 'vencida') }}
                 </button>
               }
             </div>

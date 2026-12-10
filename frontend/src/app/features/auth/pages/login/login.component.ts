@@ -5,11 +5,12 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { AuthService } from '../../services/auth.service';
 import { OAuthButtonsComponent } from '../../../../shared/components/oauth-buttons/oauth-buttons.component';
 import { parseApiError } from '../../../../shared/utils/api-error.utils';
+import { IconComponent } from '../../../../shared/components/icon/icon.component';
 
 @Component({
   selector: 'app-login',
   standalone: true,
-  imports: [ReactiveFormsModule, RouterLink, OAuthButtonsComponent],
+  imports: [ReactiveFormsModule, RouterLink, OAuthButtonsComponent, IconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './login.component.html',
 })

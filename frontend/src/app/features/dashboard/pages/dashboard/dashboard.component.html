@@ -1,7 +1,7 @@
 <div class="page">
   <header class="page-header">
     <div>
-      <h1 class="page-title">Hola, {{ auth.currentUser()?.name }} 👋</h1>
+      <h1 class="page-title">Hola, {{ auth.currentUser()?.name }} <app-icon class="greeting-icon" name="hand" /></h1>
       <p class="page-subtitle">Aquí tienes un resumen de tus proyectos</p>
     </div>
     <a routerLink="/projects" class="btn btn-primary">Ver proyectos</a>

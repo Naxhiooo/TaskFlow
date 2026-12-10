@@ -7,12 +7,12 @@
     </span>
     <div class="task-card-header-end">
       @if (task._count?.comments) {
-        <span class="comment-count">💬 {{ task._count!.comments }}</span>
+        <span class="comment-count"><app-icon name="message-square" /> {{ task._count!.comments }}<span class="sr-only"> comentarios</span></span>
       }
       <!-- Dragging with the keyboard: the menu moves the card to another column, or up and down in its own. -->
       @if (movable) {
         <button type="button" class="task-card-move" title="Mover a…" [attr.aria-label]="'Mover «' + task.title + '»'"
-                [cdkMenuTriggerFor]="moveMenu" (click)="$event.stopPropagation()">⋯</button>
+                [cdkMenuTriggerFor]="moveMenu" (click)="$event.stopPropagation()"><app-icon name="ellipsis" /></button>
       }
     </div>
   </div>
@@ -35,7 +35,9 @@
   <div class="task-card-footer">
     @if (task.dueDate) {
       <span class="due-date" [class.due-date--overdue]="isOverdue">
-        {{ isOverdue ? '⚠️' : '📅' }} {{ task.dueDate | dateFormat:'dateOnly' }}
+        <app-icon [name]="isOverdue ? 'triangle-alert' : 'calendar'" />
+        @if (isOverdue) { <span class="sr-only">Vencida:</span> }
+        {{ task.dueDate | dateFormat:'dateOnly' }}
       </span>
     }
 

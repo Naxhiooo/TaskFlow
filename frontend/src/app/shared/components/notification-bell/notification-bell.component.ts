@@ -7,11 +7,12 @@ import { ProjectService } from '../../../features/projects/services/project.serv
 import { NotificationService } from '../../../core/services/notification.service';
 import { INotification } from '../../interfaces/notification.interface';
 import { DateFormatPipe } from '../../pipes/date-format.pipe';
+import { IconComponent, IconName } from '../icon/icon.component';
 
 @Component({
   selector: 'app-notification-bell',
   standalone: true,
-  imports: [DateFormatPipe],
+  imports: [DateFormatPipe, IconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './notification-bell.component.html',
 })
@@ -105,13 +106,14 @@ export class NotificationBellComponent {
     }
   }
 
-  icon(type: INotification['type']): string {
-    if (type === 'task.assigned')   return '📋';
-    if (type === 'comment.created' || type === 'comment.mention') return '💬';
-    if (type === 'project.invited') return '✉️';
-    if (type === 'project.transferred') return '♛';
-    if (type === 'member.role_changed') return '⇅';
-    if (type === 'task.due') return '⏰';
-    return '👤';
+  icon(type: INotification['type']): IconName {
+    if (type === 'task.assigned')   return 'clipboard-list';
+    if (type === 'comment.mention') return 'at-sign';
+    if (type === 'comment.created') return 'message-square';
+    if (type === 'project.invited') return 'mail';
+    if (type === 'project.transferred') return 'crown';
+    if (type === 'member.role_changed') return 'user-cog';
+    if (type === 'task.due') return 'alarm-clock';
+    return 'user';
   }
 }

@@ -21,10 +21,10 @@
   </form>
 
   @if (inviteError()) {
-    <p class="invite-feedback invite-feedback--error">⚠ {{ inviteError() }}</p>
+    <p class="invite-feedback invite-feedback--error"><app-icon name="circle-alert" /> {{ inviteError() }}</p>
   }
   @if (inviteSuccess()) {
-    <p class="invite-feedback invite-feedback--success">✓ {{ inviteSuccess() }}</p>
+    <p class="invite-feedback invite-feedback--success"><app-icon name="circle-check" /> {{ inviteSuccess() }}</p>
   }
   }
 
@@ -43,12 +43,12 @@
             <option value="ADMIN">{{ roleLabels.ADMIN }}</option>
           </select>
           <button type="button" class="btn-icon" [disabled]="busyMember() === member.userId" (click)="transfer(member)"
-            [title]="'Hacer dueño a ' + (member.user?.name ?? '')" [attr.aria-label]="'Transferir la propiedad a ' + (member.user?.name ?? '')">♛</button>
+            [title]="'Hacer dueño a ' + (member.user?.name ?? '')" [attr.aria-label]="'Transferir la propiedad a ' + (member.user?.name ?? '')"><app-icon name="crown" /></button>
         } @else {
           <span class="member-role role--{{ member.role | lowercase }}">{{ roleLabels[member.role] }}</span>
         }
         @if (canRemove(member)) {
-          <button class="btn-icon danger" (click)="remove(member)" title="Remover" [attr.aria-label]="'Remover a ' + (member.user?.name ?? '')">✕</button>
+          <button class="btn-icon danger" (click)="remove(member)" title="Remover" [attr.aria-label]="'Remover a ' + (member.user?.name ?? '')"><app-icon name="user-minus" /></button>
         }
       </li>
     }
@@ -63,15 +63,15 @@
         <span class="member-role role--pending">{{ isExpired(invite) ? 'VENCIDA' : 'PENDIENTE' }}</span>
         @if (canManageInvite(invite)) {
           <button type="button" class="btn-icon" [disabled]="busyInvite() === invite.id" (click)="resend(invite)"
-            [title]="isExpired(invite) ? 'Reenviar (7 días más)' : 'Reenviar el correo'">↻</button>
+            [title]="isExpired(invite) ? 'Reenviar (7 días más)' : 'Reenviar el correo'"><app-icon name="rotate-cw" /></button>
           <button type="button" class="btn-icon danger" [disabled]="busyInvite() === invite.id" (click)="cancel(invite)"
-            title="Cancelar invitación">✕</button>
+            title="Cancelar invitación"><app-icon name="x" /></button>
         }
       </li>
     }
   </ul>
 
   @if (myRole() === 'OWNER') {
-    <p class="member-hint">Eres el dueño: para salir del proyecto, primero transfiere la propiedad con ♛ a otro miembro.</p>
+    <p class="member-hint">Eres el dueño: para salir del proyecto, primero transfiere la propiedad con <app-icon name="crown" label="la corona" /> a otro miembro.</p>
   }
 </div>

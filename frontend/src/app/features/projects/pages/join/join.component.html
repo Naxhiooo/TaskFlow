@@ -1,18 +1,18 @@
 <div class="join-wrapper">
   @if (status() === 'loading') {
-    <div class="join-icon">⏳</div>
+    <div class="join-icon state-icon--info"><app-icon class="icon-spin" name="loader-circle" [strokeWidth]="1.5" /></div>
     <h1 class="join-title">Procesando invitación...</h1>
     <p class="join-subtitle">Un momento, por favor.</p>
   }
 
   @if (status() === 'success') {
-    <div class="join-icon">🎉</div>
+    <div class="join-icon state-icon--success"><app-icon name="party-popper" [strokeWidth]="1.5" /></div>
     <h1 class="join-title">¡Bienvenido al proyecto!</h1>
     <p class="join-subtitle">Te estamos redirigiendo...</p>
   }
 
   @if (status() === 'declined') {
-    <div class="join-icon">👋</div>
+    <div class="join-icon state-icon--muted"><app-icon name="hand" [strokeWidth]="1.5" /></div>
     <h1 class="join-title">Invitación rechazada</h1>
     <p class="join-subtitle">No hay problema, puedes cerrar esta ventana.</p>
     <a routerLink="/dashboard" class="btn btn-primary" style="margin-top: 20px; display: inline-block;">
@@ -21,7 +21,7 @@
   }
 
   @if (status() === 'error') {
-    <div class="join-icon">❌</div>
+    <div class="join-icon state-icon--error"><app-icon name="circle-x" [strokeWidth]="1.5" /></div>
     <h1 class="join-title">No se pudo procesar</h1>
     <p class="join-subtitle">{{ message() }}</p>
     <a routerLink="/dashboard" class="btn btn-primary" style="margin-top: 20px; display: inline-block;">

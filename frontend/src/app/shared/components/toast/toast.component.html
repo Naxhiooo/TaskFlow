@@ -1,18 +1,16 @@
 <div class="toast-container">
   @for (toast of toastService.toasts(); track toast.id) {
     <div class="toast toast--{{ toast.type }}">
-      <span class="toast-icon">
-        @switch (toast.type) {
-          @case ('success') { ✓ }
-          @case ('error')   { ✕ }
-          @case ('info')    { i }
-        }
-      </span>
+      @switch (toast.type) {
+        @case ('success') { <app-icon class="toast-icon" name="circle-check" /> }
+        @case ('error')   { <app-icon class="toast-icon" name="circle-x" /> }
+        @case ('info')    { <app-icon class="toast-icon" name="info" /> }
+      }
       <span class="toast-message">{{ toast.message }}</span>
       @if (toast.action) {
         <button type="button" class="toast-action" (click)="toastService.runAction(toast)">{{ toast.action.label }}</button>
       }
-      <button class="toast-close" (click)="toastService.dismiss(toast.id)">✕</button>
+      <button class="toast-close" aria-label="Cerrar" (click)="toastService.dismiss(toast.id)"><app-icon name="x" /></button>
     </div>
   }
 </div>

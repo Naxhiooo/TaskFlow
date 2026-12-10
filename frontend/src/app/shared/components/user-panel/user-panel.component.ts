@@ -3,11 +3,12 @@ import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../../features/auth/services/auth.service';
 import { ProfileService } from '../../../features/profile/services/profile.service';
 import { InitialsPipe } from '../../pipes/initials.pipe';
+import { IconComponent } from '../icon/icon.component';
 
 @Component({
   selector: 'app-user-panel',
   standalone: true,
-  imports: [FormsModule, InitialsPipe],
+  imports: [FormsModule, InitialsPipe, IconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './user-panel.component.html',
 })

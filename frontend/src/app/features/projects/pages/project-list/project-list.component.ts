@@ -11,11 +11,12 @@ import { ConfirmDialogService } from '../../../../shared/services/confirm-dialog
 import { AuthService } from '../../../auth/services/auth.service';
 import { can } from '../../../../shared/utils/permissions';
 import { IArchivedProject } from '../../../../shared/interfaces/project.interface';
+import { IconComponent } from '../../../../shared/components/icon/icon.component';
 
 @Component({
   selector: 'app-project-list',
   standalone: true,
-  imports: [RouterLink, ReactiveFormsModule, DateFormatPipe, LoadErrorComponent],
+  imports: [RouterLink, ReactiveFormsModule, DateFormatPipe, LoadErrorComponent, IconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './project-list.component.html',
 })

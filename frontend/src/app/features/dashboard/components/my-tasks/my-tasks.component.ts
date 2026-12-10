@@ -8,6 +8,7 @@ import { LoadErrorComponent } from '../../../../shared/components/load-error/loa
 import { IMyTask } from '../../../../shared/interfaces/task.interface';
 import { addDays, localToday, toDateOnly } from '../../../../shared/utils/date-only.utils';
 import { SOON_DAYS } from '../../../projects/utils/task-filters';
+import { IconComponent } from '../../../../shared/components/icon/icon.component';
 
 export interface IDueGroups {
   overdue: IMyTask[];
@@ -37,7 +38,7 @@ export const groupByDue = (tasks: IMyTask[], today = localToday()): IDueGroups =
 @Component({
   selector: 'app-my-tasks',
   standalone: true,
-  imports: [RouterLink, PriorityLabelPipe, TextOnPipe, DateFormatPipe, LoadErrorComponent],
+  imports: [RouterLink, PriorityLabelPipe, TextOnPipe, DateFormatPipe, LoadErrorComponent, IconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './my-tasks.component.html',
 })

@@ -11,11 +11,12 @@ import { ConfirmDialogService } from '../../../../shared/services/confirm-dialog
 import { ToastService } from '../../../../core/services/toast.service';
 import { isReportedGlobally } from '../../../../core/interceptors/error.interceptor';
 import { ROLE_LABELS, can, outranks } from '../../../../shared/utils/permissions';
+import { IconComponent } from '../../../../shared/components/icon/icon.component';
 
 @Component({
   selector: 'app-member-list',
   standalone: true,
-  imports: [ReactiveFormsModule, InitialsPipe, LowerCasePipe],
+  imports: [ReactiveFormsModule, InitialsPipe, LowerCasePipe, IconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './member-list.component.html',
 })

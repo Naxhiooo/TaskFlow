@@ -35,7 +35,7 @@
         <div class="column-header-actions">
           <span class="column-count">{{ getColumnTasks(status).length }}</span>
           <button type="button" class="btn-add-task" (click)="openCreate(status)" title="Agregar tarea"
-                  [attr.aria-label]="'Agregar tarea en ' + (status | statusLabel)">+</button>
+                  [attr.aria-label]="'Agregar tarea en ' + (status | statusLabel)"><app-icon name="plus" /></button>
         </div>
       </div>
 

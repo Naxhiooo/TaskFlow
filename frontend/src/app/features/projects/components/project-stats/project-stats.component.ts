@@ -3,6 +3,7 @@ import { IMemberWorkload, IWeeklyFlow, StatsService } from '../../services/stats
 import { InitialsPipe } from '../../../../shared/pipes/initials.pipe';
 import { LoadErrorComponent } from '../../../../shared/components/load-error/load-error.component';
 import { ITaskFilters, TASK_STATUS_ORDER, TaskPriority, TaskStatus } from '../../../../shared/interfaces/task.interface';
+import { IconComponent } from '../../../../shared/components/icon/icon.component';
 
 const STATUS_LABELS: Record<TaskStatus, string> = {
   BACKLOG: 'Backlog', TODO: 'Por hacer',
@@ -41,7 +42,7 @@ export const trendScale = (weeks: IWeeklyFlow[]): { max: number; ticks: number[]
 @Component({
   selector: 'app-project-stats',
   standalone: true,
-  imports: [InitialsPipe, LoadErrorComponent],
+  imports: [InitialsPipe, LoadErrorComponent, IconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './project-stats.component.html',
 })

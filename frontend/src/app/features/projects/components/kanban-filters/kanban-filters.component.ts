@@ -2,6 +2,7 @@ import { Component, EventEmitter, Input, Output, inject, ChangeDetectionStrategy
 import { ReactiveFormsModule, FormBuilder } from '@angular/forms';
 import { DueFilter, ITaskFilters, TaskPriority } from '../../../../shared/interfaces/task.interface';
 import { IProjectMember } from '../../../../shared/interfaces/project.interface';
+import { IconComponent } from '../../../../shared/components/icon/icon.component';
 
 interface FilterForm { search: string; priority: string; assigneeId: string; due: string }
 
@@ -12,7 +13,7 @@ const toForm = (filters: ITaskFilters): FilterForm => ({
 @Component({
   selector: 'app-kanban-filters',
   standalone: true,
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, IconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './kanban-filters.component.html',
 })

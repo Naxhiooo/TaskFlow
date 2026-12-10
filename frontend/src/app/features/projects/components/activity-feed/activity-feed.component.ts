@@ -7,6 +7,7 @@ import { formatDateOnly } from '../../../../shared/utils/date-only.utils';
 import { ToastService } from '../../../../core/services/toast.service';
 import { isReportedGlobally } from '../../../../core/interceptors/error.interceptor';
 import { LoadErrorComponent } from '../../../../shared/components/load-error/load-error.component';
+import { IconComponent, IconName } from '../../../../shared/components/icon/icon.component';
 
 type Changes = Record<string, { from: unknown; to: unknown }>;
 
@@ -17,7 +18,7 @@ const textList = (value: unknown): string[] =>
 @Component({
   selector: 'app-activity-feed',
   standalone: true,
-  imports: [DateFormatPipe, InitialsPipe, LoadErrorComponent],
+  imports: [DateFormatPipe, InitialsPipe, LoadErrorComponent, IconComponent],
   // Each feed keeps its own list: the project's and a task's history can be open at once.
   providers: [ActivityService],
   changeDetection: ChangeDetectionStrategy.Eager,
@@ -138,27 +139,27 @@ export class ActivityFeedComponent implements OnInit, OnDestroy {
     }
   }
 
-  icon(action: IActivity['action']): string {
-    const map: Record<IActivity['action'], string> = {
-      'task.created':        '＋',
-      'task.updated':        '✎',
-      'task.deleted':        '✕',
-      'task.status_changed': '⇄',
-      'task.assigned':       '⊙',
-      'comment.created':     '✦',
-      'member.invited':      '✉',
-      'member.joined':       '✓',
-      'member.removed':      '−',
-      'member.left':         '↩',
-      'task.restored':       '↺',
-      'project.archived':    '🗑',
-      'project.restored':    '↺',
-      'member.role_changed': '⇅',
-      'project.transferred': '♛',
-      'project.created':     '★',
-      'project.updated':     '⚙',
+  icon(action: IActivity['action']): IconName {
+    const map: Record<IActivity['action'], IconName> = {
+      'task.created':        'plus',
+      'task.updated':        'pencil',
+      'task.deleted':        'trash-2',
+      'task.status_changed': 'arrow-right-left',
+      'task.assigned':       'user-check',
+      'comment.created':     'message-square',
+      'member.invited':      'mail',
+      'member.joined':       'user-plus',
+      'member.removed':      'user-minus',
+      'member.left':         'log-out',
+      'task.restored':       'rotate-ccw',
+      'project.archived':    'archive',
+      'project.restored':    'archive-restore',
+      'member.role_changed': 'user-cog',
+      'project.transferred': 'crown',
+      'project.created':     'folder-plus',
+      'project.updated':     'settings',
     };
-    return map[action] ?? '•';
+    return map[action] ?? 'circle-dot';
   }
 
   color(action: IActivity['action']): string {

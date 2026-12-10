@@ -4,6 +4,7 @@ import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { AuthService } from '../../services/auth.service';
 import { parseApiError } from '../../../../shared/utils/api-error.utils';
+import { IconComponent } from '../../../../shared/components/icon/icon.component';
 
 // The API sends at most one link per address every 2 minutes.
 const RESEND_WAIT_MS = 2 * 60 * 1000;
@@ -11,7 +12,7 @@ const RESEND_WAIT_MS = 2 * 60 * 1000;
 @Component({
   selector: 'app-check-email',
   standalone: true,
-  imports: [RouterLink, ReactiveFormsModule],
+  imports: [RouterLink, ReactiveFormsModule, IconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './check-email.component.html',
 })

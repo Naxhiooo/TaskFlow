@@ -16,11 +16,12 @@ import { IComment } from '../../../../shared/interfaces/comment.interface';
 import { IProjectMember } from '../../../../shared/interfaces/project.interface';
 import { can } from '../../../../shared/utils/permissions';
 import { mentionAt, mentionedIn, membersMatching } from '../../utils/mentions';
+import { IconComponent } from '../../../../shared/components/icon/icon.component';
 
 @Component({
   selector: 'app-task-comments',
   standalone: true,
-  imports: [ReactiveFormsModule, SlicePipe, DateFormatPipe, InitialsPipe, LinkifyPipe, LoadErrorComponent],
+  imports: [ReactiveFormsModule, SlicePipe, DateFormatPipe, InitialsPipe, LinkifyPipe, LoadErrorComponent, IconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './task-comments.component.html',
 })

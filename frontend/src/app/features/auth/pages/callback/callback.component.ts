@@ -3,6 +3,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { StorageService } from '../../../../core/services/storage.service';
 import { SessionService } from '../../../../core/services/session.service';
 import { AuthService } from '../../services/auth.service';
+import { IconComponent } from '../../../../shared/components/icon/icon.component';
 
 const ERROR_MESSAGES: Record<string, string> = {
   unverified_email: 'Tu cuenta de Google o GitHub no tiene un correo verificado. Verifícalo allí y vuelve a intentarlo.',
@@ -13,11 +14,12 @@ const ERROR_MESSAGES: Record<string, string> = {
 @Component({
   selector: 'app-callback',
   standalone: true,
+  imports: [IconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="auth-wrapper">
       <div class="auth-brand">
-        <span class="brand-icon">⚡</span>
+        <app-icon class="brand-icon" name="zap" />
         <span class="brand-name">TaskFlow</span>
       </div>
       <p style="color: var(--color-text-muted)">{{ message }}</p>

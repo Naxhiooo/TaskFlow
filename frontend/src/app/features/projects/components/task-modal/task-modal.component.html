@@ -3,12 +3,12 @@
 
     <div class="modal-header">
       <h2 id="task-modal-title">{{ isEdit ? 'Editar tarea' : 'Nueva tarea' }}</h2>
-      <button type="button" class="btn-close" aria-label="Cerrar" (click)="close()">✕</button>
+      <button type="button" class="btn-close" aria-label="Cerrar" (click)="close()"><app-icon name="x" /></button>
     </div>
 
     @if (error()) {
       <div class="alert alert-error" style="margin: 0 24px;">
-        <span class="alert-icon">⚠</span> {{ error() }}
+        <app-icon class="alert-icon" name="circle-alert" /> {{ error() }}
       </div>
     }
 
@@ -88,7 +88,7 @@
               }
               <span class="assignee-trigger-label">{{ assigneeTriggerLabel }}</span>
             </div>
-            <span class="assignee-trigger-arrow">{{ assigneeDropdownOpen() ? '▲' : '▼' }}</span>
+            <app-icon class="assignee-trigger-arrow" [name]="assigneeDropdownOpen() ? 'chevron-up' : 'chevron-down'" />
           </button>
 
           <!-- Dropdown -->
@@ -154,8 +154,8 @@
                   }
                 </div>
                 <div class="label-edit-actions">
-                  <button type="button" class="btn btn-ghost btn-xs" aria-label="Cancelar" (click)="cancelEditLabel()">✕</button>
-                  <button type="button" class="btn btn-primary btn-xs" aria-label="Guardar etiqueta" [disabled]="!editLabelName().trim() || savingLabel()" (click)="saveEditLabel()">✓</button>
+                  <button type="button" class="btn btn-ghost btn-xs" aria-label="Cancelar" (click)="cancelEditLabel()"><app-icon name="x" /></button>
+                  <button type="button" class="btn btn-primary btn-xs" aria-label="Guardar etiqueta" [disabled]="!editLabelName().trim() || savingLabel()" (click)="saveEditLabel()"><app-icon name="check" /></button>
                 </div>
               </div>
             } @else {
@@ -174,15 +174,15 @@
                 </button>
                 @if (canManageLabels) {
                   <div class="label-chip-actions">
-                    <button type="button" class="label-action-btn" title="Editar" [attr.aria-label]="'Editar la etiqueta ' + label.name" (click)="startEditLabel(label.id, label.name, label.color, $event)">✎</button>
-                    <button type="button" class="label-action-btn label-action-btn--danger" title="Eliminar" [attr.aria-label]="'Eliminar la etiqueta ' + label.name" (click)="deleteLabel(label.id, label.name, $event)">✕</button>
+                    <button type="button" class="label-action-btn" title="Editar" [attr.aria-label]="'Editar la etiqueta ' + label.name" (click)="startEditLabel(label.id, label.name, label.color, $event)"><app-icon name="pencil" /></button>
+                    <button type="button" class="label-action-btn label-action-btn--danger" title="Eliminar" [attr.aria-label]="'Eliminar la etiqueta ' + label.name" (click)="deleteLabel(label.id, label.name, $event)"><app-icon name="trash-2" /></button>
                   </div>
                 }
               </div>
             }
           }
           <button type="button" class="label-chip label-chip--add" [attr.aria-expanded]="showNewLabel()" (click)="showNewLabel.set(!showNewLabel())">
-            + Nueva
+            <app-icon name="plus" /> Nueva
           </button>
         </div>
 
@@ -232,7 +232,7 @@
         <section class="task-history">
           <button type="button" class="task-history-toggle" [attr.aria-expanded]="showHistory()"
                   aria-controls="task-history-feed" (click)="showHistory.set(!showHistory())">
-            <span aria-hidden="true">{{ showHistory() ? '▾' : '▸' }}</span> Historial
+            <app-icon [name]="showHistory() ? 'chevron-down' : 'chevron-right'" /> Historial
           </button>
           <div id="task-history-feed" class="task-history-feed" [hidden]="!showHistory()">
             @if (showHistory()) {

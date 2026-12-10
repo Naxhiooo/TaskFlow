@@ -16,6 +16,7 @@ import { IProjectMember } from '../../../../shared/interfaces/project.interface'
 import { localToday } from '../../../../shared/utils/date-only.utils';
 import { canEditTask } from '../../../../shared/utils/permissions';
 import { matchesFilters } from '../../utils/task-filters';
+import { IconComponent } from '../../../../shared/components/icon/icon.component';
 
 const SCROLL_ZONE = 80;  // px from edge that activates auto-scroll
 const MAX_SPEED   = 18;  // max px scrolled per animation frame
@@ -40,7 +41,7 @@ const placeInColumn = (column: ITask[], shown: ITask[], index: number): number =
 @Component({
   selector: 'app-kanban-board',
   standalone: true,
-  imports: [DragDropModule, TaskCardComponent, KanbanFiltersComponent, StatusLabelPipe, LoadErrorComponent],
+  imports: [DragDropModule, TaskCardComponent, KanbanFiltersComponent, StatusLabelPipe, LoadErrorComponent, IconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './kanban-board.component.html',
 })

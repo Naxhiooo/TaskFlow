@@ -8,6 +8,7 @@ import { InitialsPipe } from '../../../../shared/pipes/initials.pipe';
 import { TruncatePipe } from '../../../../shared/pipes/truncate.pipe';
 import { TextOnPipe } from '../../../../shared/pipes/text-on.pipe';
 import { isPastDue } from '../../../../shared/utils/date-only.utils';
+import { IconComponent } from '../../../../shared/components/icon/icon.component';
 
 /** A move asked for from a card's menu: to another column, or one place up or down in its own. */
 export type TaskMove = { status: TaskStatus } | { offset: -1 | 1 };
@@ -15,7 +16,7 @@ export type TaskMove = { status: TaskStatus } | { offset: -1 | 1 };
 @Component({
   selector: 'app-task-card',
   standalone: true,
-  imports: [PriorityLabelPipe, StatusLabelPipe, DateFormatPipe, InitialsPipe, TruncatePipe, TextOnPipe, CdkMenuTrigger, CdkMenu, CdkMenuItem],
+  imports: [PriorityLabelPipe, StatusLabelPipe, DateFormatPipe, InitialsPipe, TruncatePipe, TextOnPipe, CdkMenuTrigger, CdkMenu, CdkMenuItem, IconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './task-card.component.html',
 })

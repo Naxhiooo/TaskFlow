@@ -18,6 +18,7 @@ import { isReportedGlobally } from '../../../../core/interceptors/error.intercep
 import { toDateOnly } from '../../../../shared/utils/date-only.utils';
 import { can, canEditTask } from '../../../../shared/utils/permissions';
 import { linksIn } from '../../../../shared/utils/links';
+import { IconComponent } from '../../../../shared/components/icon/icon.component';
 
 /** The editable fields of a task, normalised so that two drafts are equal when nothing really changed. */
 interface TaskDraft {
@@ -46,7 +47,7 @@ const draftFromTask = (task: ITask): TaskDraft => ({
 @Component({
   selector: 'app-task-modal',
   standalone: true,
-  imports: [ReactiveFormsModule, TaskCommentsComponent, ActivityFeedComponent, SlicePipe, TextOnPipe],
+  imports: [ReactiveFormsModule, TaskCommentsComponent, ActivityFeedComponent, SlicePipe, TextOnPipe, IconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './task-modal.component.html',
 })
