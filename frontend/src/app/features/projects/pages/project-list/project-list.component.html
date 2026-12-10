@@ -1,10 +1,11 @@
 <div class="page">
   <header class="page-header">
     <h1 class="page-title">Proyectos</h1>
-    <button class="btn btn-primary" (click)="openModal()">+ Nuevo proyecto</button>
+    <button class="btn btn-primary" (click)="openModal()"><app-icon name="plus" /> Nuevo proyecto</button>
   </header>
 
   @if (projectService.loading()) {
+    <span class="sr-only" role="status">Cargando proyectos…</span>
     <div class="projects-grid">
       @for (i of [1,2,3,4,5,6]; track i) {
         <div class="skeleton-card">
@@ -28,7 +29,7 @@
                 class="btn-icon danger project-delete-btn"
                 title="Eliminar proyecto"
                 (click)="deleteProject($event, project.id, project.name)">
-                🗑
+                <app-icon name="trash-2" />
               </button>
             }
           </div>
@@ -86,7 +87,7 @@
     <div class="modal" (click)="$event.stopPropagation()">
       <div class="modal-header">
         <h2>Nuevo proyecto</h2>
-        <button class="btn-close" (click)="closeModal()">✕</button>
+        <button class="btn-close" aria-label="Cerrar" (click)="closeModal()"><app-icon name="x" /></button>
       </div>
       <form [formGroup]="form" (ngSubmit)="create()" class="modal-body">
         <div class="form-group">

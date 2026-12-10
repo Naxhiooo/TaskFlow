@@ -58,7 +58,21 @@
         </button>
       </div>
     } @else {
-      <p class="notif-setting-hint">Cargando…</p>
+      <span class="sr-only" role="status">Cargando tus preferencias…</span>
+      <div class="notif-settings" aria-hidden="true">
+        @for (width of [42, 58, 36, 50, 46]; track $index) {
+          <div class="notif-setting">
+            <!-- 320px: about as wide as the real text, so the boxes drop below it on a phone, as the real ones do. -->
+            <div class="notif-setting-text" style="flex:1 1 320px;gap:6px">
+              <div class="skeleton skeleton-line" [style.width.%]="width"></div>
+              <div class="skeleton skeleton-short" style="width:72%"></div>
+            </div>
+            <div class="notif-setting-channels">
+              <div class="skeleton skeleton-short" style="width:84px"></div>
+            </div>
+          </div>
+        }
+      </div>
     }
   </div>
 </div>

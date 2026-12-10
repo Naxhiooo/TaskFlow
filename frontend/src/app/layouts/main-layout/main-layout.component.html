@@ -4,21 +4,21 @@
 <div class="app-shell">
   <aside class="sidebar" [class.open]="sidebarOpen()">
     <div class="sidebar-brand">
-      <span class="brand-icon">⚡</span>
+      <app-icon class="brand-icon" name="zap" />
       <span class="brand-name">TaskFlow</span>
     </div>
 
     <nav class="sidebar-nav">
       <a routerLink="/dashboard" routerLinkActive="active" class="nav-item">
-        <span class="nav-icon">🏠</span>
+        <app-icon class="nav-icon" name="layout-dashboard" />
         <span class="nav-label">Dashboard</span>
       </a>
       <a routerLink="/projects" routerLinkActive="active" class="nav-item">
-        <span class="nav-icon">📁</span>
+        <app-icon class="nav-icon" name="folder-kanban" />
         <span class="nav-label">Proyectos</span>
       </a>
       <a routerLink="/profile" routerLinkActive="active" class="nav-item">
-        <span class="nav-icon">👤</span>
+        <app-icon class="nav-icon" name="user" />
         <span class="nav-label">Perfil</span>
       </a>
     </nav>
@@ -35,21 +35,23 @@
           <span class="user-email">{{ auth.currentUser()?.email }}</span>
         </div>
       </div>
-      <button class="btn-logout-icon" (click)="auth.logout()" title="Cerrar sesión">↩</button>
+      <button class="btn-logout-icon" (click)="auth.logout()" title="Cerrar sesión" aria-label="Cerrar sesión">
+        <app-icon name="log-out" />
+      </button>
     </div>
   </aside>
 
   <div class="main-wrapper">
     <header class="topbar">
-      <button class="menu-btn" (click)="toggleSidebar()" aria-label="Menú">☰</button>
+      <button class="menu-btn" (click)="toggleSidebar()" aria-label="Menú"><app-icon name="menu" /></button>
       <h1 class="topbar-title">{{ pageTitle() }}</h1>
       <div class="topbar-actions">
         <button
           class="theme-toggle"
           (click)="theme.toggle()"
           [title]="theme.isDark() ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'"
-          aria-label="Toggle theme">
-          {{ theme.isDark() ? '☀' : '🌙' }}
+          [attr.aria-label]="theme.isDark() ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'">
+          <app-icon [name]="theme.isDark() ? 'sun' : 'moon'" />
         </button>
         <app-notification-bell />
       </div>

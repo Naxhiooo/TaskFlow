@@ -4,7 +4,34 @@
   (filtersChange)="filters.set($event)" />
 
 @if (taskService.loading()) {
-  <div class="loading-state">Cargando tareas...</div>
+  <span class="sr-only" role="status">Cargando tareas…</span>
+  <div class="task-list-toolbar" aria-hidden="true">
+    <div class="skeleton skeleton-line" style="width:72px"></div>
+    <div class="skeleton" style="width:124px;height:30px"></div>
+  </div>
+  <div class="task-list-wrap" aria-hidden="true">
+    <table class="task-list">
+      <thead>
+        <tr>
+          <th class="task-list-check"></th>
+          <th>Tarea</th>
+          @for (col of columns; track col.key) { <th>{{ col.label }}</th> }
+        </tr>
+      </thead>
+      <tbody>
+        @for (width of [62, 48, 74, 55, 68, 40]; track $index) {
+          <tr>
+            <td class="task-list-check"><div class="skeleton" style="width:16px;height:16px;border-radius:4px"></div></td>
+            <td class="task-list-main"><div class="skeleton skeleton-line" [style.width.%]="width"></div></td>
+            <td><div class="skeleton skeleton-line" style="width:84px"></div></td>
+            <td><div class="skeleton skeleton-line" style="width:58px;height:18px;border-radius:999px"></div></td>
+            <td><div class="skeleton skeleton-line" style="width:64px"></div></td>
+            <td><div class="skeleton skeleton-circle" style="width:24px;height:24px"></div></td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
 } @else if (taskService.loadError()) {
   <app-load-error message="No se pudieron cargar las tareas." (retry)="reload()" />
 } @else {
@@ -12,7 +39,7 @@
     <span class="task-list-count">
       {{ rows().length === taskService.tasks().length ? rows().length + ' tareas' : rows().length + ' de ' + taskService.tasks().length + ' tareas' }}
     </span>
-    <button type="button" class="btn btn-primary btn-sm task-list-new" (click)="newTask.emit('TODO')">+ Nueva tarea</button>
+    <button type="button" class="btn btn-primary btn-sm task-list-new" (click)="newTask.emit('TODO')"><app-icon name="plus" /> Nueva tarea</button>
   </div>
 
   <!-- Several tasks at once: what is chosen below, changed in one request (all of them or none). The buttons stay
@@ -21,16 +48,16 @@
     <div class="task-bulk-bar" role="group" aria-label="Acciones para las tareas elegidas" [attr.aria-busy]="busy()">
       <span class="task-bulk-count">{{ chosen().length === 1 ? '1 tarea elegida' : chosen().length + ' tareas elegidas' }}</span>
       <button type="button" class="btn btn-ghost btn-sm" [cdkMenuTriggerFor]="statusMenu">
-        Estado <span aria-hidden="true">▾</span>
+        Estado <app-icon name="chevron-down" />
       </button>
       <button type="button" class="btn btn-ghost btn-sm" [cdkMenuTriggerFor]="priorityMenu">
-        Prioridad <span aria-hidden="true">▾</span>
+        Prioridad <app-icon name="chevron-down" />
       </button>
       <button type="button" class="btn btn-ghost btn-sm" [cdkMenuTriggerFor]="assignMenu" [disabled]="!members.length">
-        Asignar a <span aria-hidden="true">▾</span>
+        Asignar a <app-icon name="chevron-down" />
       </button>
       <button type="button" class="btn btn-ghost btn-sm" [cdkMenuTriggerFor]="unassignMenu" [disabled]="!chosenAssignees().length">
-        Quitar a <span aria-hidden="true">▾</span>
+        Quitar a <app-icon name="chevron-down" />
       </button>
       <button type="button" class="btn btn-danger btn-sm" (click)="deleteChosen()">Eliminar</button>
       <button type="button" class="btn btn-ghost btn-sm task-bulk-clear" (click)="clearSelection()">Quitar selección</button>
@@ -50,7 +77,7 @@
           @for (col of columns; track col.key) {
             <th scope="col" [attr.aria-sort]="ariaSort(col.key)">
               <button type="button" class="task-list-sort" [class.task-list-sort--active]="sort().key === col.key" (click)="sortBy(col.key)">
-                {{ col.label }} <span class="task-list-sort-icon" aria-hidden="true">{{ sortIcon(col.key) }}</span>
+                {{ col.label }} <app-icon class="task-list-sort-icon" [name]="sortIcon(col.key)" />
               </button>
             </th>
           }
@@ -84,7 +111,7 @@
             </td>
             <td class="task-list-due" [class.due-date--overdue]="isOverdue(task)">
               @if (task.dueDate) {
-                @if (isOverdue(task)) { <span aria-hidden="true">⚠️</span><span class="sr-only">Vencida:</span> }
+                @if (isOverdue(task)) { <app-icon name="triangle-alert" /><span class="sr-only">Vencida:</span> }
                 {{ task.dueDate | dateFormat:'dateOnly' }}
               } @else {
                 <span class="task-list-muted">Sin fecha</span>

@@ -6,11 +6,12 @@ import { ConfirmDialogService } from '../../../../shared/services/confirm-dialog
 import { SessionService } from '../../../../core/services/session.service';
 import { InitialsPipe } from '../../../../shared/pipes/initials.pipe';
 import { NotificationSettingsComponent } from '../../components/notification-settings/notification-settings.component';
+import { IconComponent } from '../../../../shared/components/icon/icon.component';
 
 @Component({
   selector: 'app-profile',
   standalone: true,
-  imports: [FormsModule, InitialsPipe, NotificationSettingsComponent],
+  imports: [FormsModule, InitialsPipe, NotificationSettingsComponent, IconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './profile.component.html',
 })

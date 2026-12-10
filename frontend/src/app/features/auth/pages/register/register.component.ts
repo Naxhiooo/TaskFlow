@@ -7,11 +7,12 @@ import { OAuthButtonsComponent } from '../../../../shared/components/oauth-butto
 import { parseApiError } from '../../../../shared/utils/api-error.utils';
 import { IInvitationPreview } from '../../../../shared/interfaces/auth.interface';
 import { invitationFromFragment } from '../../utils/invitation-link';
+import { IconComponent } from '../../../../shared/components/icon/icon.component';
 
 @Component({
   selector: 'app-register',
   standalone: true,
-  imports: [ReactiveFormsModule, RouterLink, OAuthButtonsComponent],
+  imports: [ReactiveFormsModule, RouterLink, OAuthButtonsComponent, IconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './register.component.html',
 })

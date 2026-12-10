@@ -7,7 +7,21 @@
   </h3>
 
   @if (commentService.loading()) {
-    <div class="comments-loading">Cargando comentarios...</div>
+    <span class="sr-only" role="status">Cargando comentarios…</span>
+    <div class="comments-list" aria-hidden="true">
+      @for (width of [88, 64]; track $index) {
+        <div class="comment">
+          <div class="skeleton skeleton-circle" style="width:30px;height:30px"></div>
+          <div class="comment-body">
+            <div class="comment-header">
+              <div class="skeleton skeleton-short" style="width:96px"></div>
+              <div class="skeleton skeleton-short" style="width:52px;height:10px"></div>
+            </div>
+            <div class="skeleton skeleton-full" [style.width.%]="width"></div>
+          </div>
+        </div>
+      }
+    </div>
   } @else if (loadFailed()) {
     <app-load-error message="No se pudieron cargar los comentarios." (retry)="load()" />
   } @else {
@@ -21,10 +35,10 @@
               <span class="comment-date">{{ comment.createdAt | dateFormat:'relative' }}</span>
               @if (editingId() !== comment.id) {
                 @if (isOwn(comment)) {
-                  <button type="button" class="btn-icon" (click)="startEdit(comment)" title="Editar" aria-label="Editar el comentario">✏️</button>
+                  <button type="button" class="btn-icon" (click)="startEdit(comment)" title="Editar" aria-label="Editar el comentario"><app-icon name="pencil" /></button>
                 }
                 @if (canDelete(comment)) {
-                  <button type="button" class="btn-icon danger" (click)="delete(comment.id)" title="Eliminar" aria-label="Eliminar el comentario">✕</button>
+                  <button type="button" class="btn-icon danger" (click)="delete(comment.id)" title="Eliminar" aria-label="Eliminar el comentario"><app-icon name="trash-2" /></button>
                 }
               }
             </div>

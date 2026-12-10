@@ -18,6 +18,7 @@ import { KeyboardShortcutsService } from '../../services/keyboard-shortcuts.serv
 import { LoadErrorComponent } from '../../../../shared/components/load-error/load-error.component';
 import { ITask, ITaskFilters, TaskStatus } from '../../../../shared/interfaces/task.interface';
 import { IProjectMember } from '../../../../shared/interfaces/project.interface';
+import { IconComponent } from '../../../../shared/components/icon/icon.component';
 
 type ProjectRole = 'OWNER' | 'ADMIN' | 'MEMBER';
 
@@ -32,7 +33,7 @@ const isTyping = (target: EventTarget | null): boolean =>
 @Component({
   selector: 'app-project-detail',
   standalone: true,
-  imports: [RouterLink, KanbanBoardComponent, TaskListComponent, TaskModalComponent, MemberListComponent, ActivityFeedComponent, ProjectStatsComponent, LoadErrorComponent],
+  imports: [RouterLink, KanbanBoardComponent, TaskListComponent, TaskModalComponent, MemberListComponent, ActivityFeedComponent, ProjectStatsComponent, LoadErrorComponent, IconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './project-detail.component.html',
 })

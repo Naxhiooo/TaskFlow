@@ -1,12 +1,12 @@
 <div class="auth-form-wrapper">
   @if (status() === 'success') {
-    <div class="verify-icon">✅</div>
+    <div class="verify-icon state-icon--success"><app-icon name="circle-check" [strokeWidth]="1.5" /></div>
     <h1 class="auth-title">¡Cuenta verificada!</h1>
     <p class="auth-subtitle">{{ joinsProject ? 'Entrando al proyecto...' : 'Redirigiendo al dashboard...' }}</p>
   }
 
   @if (status() === 'invalid') {
-    <div class="verify-icon">❌</div>
+    <div class="verify-icon state-icon--error"><app-icon name="circle-x" [strokeWidth]="1.5" /></div>
     <h1 class="auth-title">Enlace inválido</h1>
     <p class="auth-subtitle">El enlace de verificación no es válido.</p>
     <p class="auth-footer">
@@ -26,7 +26,7 @@
     <form [formGroup]="form" (ngSubmit)="submit()" class="auth-form" novalidate>
       @if (error()) {
         <div class="alert alert-error">
-          <span class="alert-icon">⚠</span>
+          <app-icon class="alert-icon" name="circle-alert" />
           {{ error() }}
         </div>
       }

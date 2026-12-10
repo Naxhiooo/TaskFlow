@@ -10,35 +10,35 @@
           class="tab-btn"
           [class.active]="activeTab === 'board'"
           (click)="activeTab = 'board'">
-          📋 Tablero
+          <app-icon name="kanban" /> Tablero
         </button>
         <button
           class="tab-btn"
           [class.active]="activeTab === 'list'"
           (click)="activeTab = 'list'">
-          📄 Lista
+          <app-icon name="list" /> Lista
         </button>
         <button
           class="tab-btn"
           [class.active]="activeTab === 'stats'"
           (click)="activeTab = 'stats'">
-          📊 Estadísticas
+          <app-icon name="chart-column" /> Estadísticas
         </button>
         <button
           class="tab-btn"
           [class.active]="activeTab === 'members'"
           (click)="activeTab = 'members'">
-          👥 Miembros
+          <app-icon name="users" /> Miembros
         </button>
         <button
           class="tab-btn"
           [class.active]="activeTab === 'activity'"
           (click)="activeTab = 'activity'">
-          🕒 Actividad
+          <app-icon name="history" /> Actividad
         </button>
       </div>
       <button type="button" class="btn btn-ghost btn-shortcuts" aria-haspopup="dialog" (click)="openShortcuts()">
-        <span aria-hidden="true">⌨</span> Atajos
+        <app-icon name="keyboard" /> Atajos
       </button>
     </header>
 
@@ -80,7 +80,36 @@
   } @else if (projectService.selectedError() !== null) {
     <app-load-error message="No se pudo cargar el proyecto." (retry)="load()" />
   } @else {
-    <div class="loading-state">Cargando proyecto...</div>
+    <span class="sr-only" role="status">Cargando proyecto…</span>
+    <div class="page-header" aria-hidden="true">
+      <div class="skeleton-stack">
+        <div class="skeleton" style="width:220px;height:28px"></div>
+        <div class="skeleton skeleton-short" style="width:300px;max-width:100%"></div>
+      </div>
+      <div class="tab-bar">
+        @for (width of [96, 78, 122, 104, 100]; track $index) {
+          <div class="skeleton" style="height:36px" [style.width.px]="width"></div>
+        }
+      </div>
+    </div>
+    <div class="kanban-board" aria-hidden="true">
+      @for (column of [1, 2, 3, 4, 5]; track column) {
+        <div class="kanban-column">
+          <div class="column-header">
+            <div class="skeleton skeleton-line" style="width:80px;height:13px"></div>
+          </div>
+          <div class="column-tasks" style="padding-top:8px">
+            @for (card of [1, 2]; track card) {
+              <div class="skeleton-card" style="padding:12px;gap:8px">
+                <div class="skeleton skeleton-short" style="height:11px;width:50px;border-radius:10px"></div>
+                <div class="skeleton skeleton-title" style="height:13px"></div>
+                <div class="skeleton skeleton-short" style="height:11px"></div>
+              </div>
+            }
+          </div>
+        </div>
+      }
+    </div>
   }
 </div>
 

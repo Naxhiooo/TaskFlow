@@ -2,7 +2,7 @@
   <form [formGroup]="form" class="filters-form">
 
     <div class="filter-search">
-      <span class="filter-icon" aria-hidden="true">🔍</span>
+      <app-icon class="filter-icon" name="search" />
       <input
         id="task-search"
         type="text"
@@ -34,7 +34,7 @@
 
     @if (hasActiveFilters) {
       <button type="button" class="btn-clear-filters" (click)="clear()">
-        ✕ Limpiar
+        <app-icon name="x" /> Limpiar
       </button>
     }
 

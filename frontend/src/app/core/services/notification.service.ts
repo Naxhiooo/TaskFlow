@@ -17,6 +17,8 @@ export class NotificationService {
   readonly unreadCount   = computed(() => this.notifications().filter((n) => !n.read).length);
   readonly hasMore       = signal(false);
   readonly loadingMore   = signal(false);
+  /** Whether the first page came (or failed): until then the bell shows a skeleton, not «Sin notificaciones». */
+  readonly loaded        = signal(false);
   private currentPage    = 1;
 
   constructor(private http: HttpClient) {}
@@ -27,7 +29,8 @@ export class NotificationService {
       tap((res) => {
         this.notifications.set(res.data?.items ?? []);
         this.hasMore.set(res.data?.hasMore ?? false);
-      })
+      }),
+      finalize(() => this.loaded.set(true)),
     );
   }
 

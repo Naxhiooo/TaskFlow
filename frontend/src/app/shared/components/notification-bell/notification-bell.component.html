@@ -1,6 +1,6 @@
 <div class="notif-bell-wrapper">
   <button class="notif-bell" (click)="toggle()" [class.notif-bell--active]="open()">
-    🔔
+    <app-icon name="bell" label="Notificaciones" />
     @if (notifService.unreadCount() > 0) {
       <span class="notif-badge">{{ notifService.unreadCount() > 9 ? '9+' : notifService.unreadCount() }}</span>
     }
@@ -15,43 +15,58 @@
         }
       </div>
 
-      <ul class="notif-list">
-        @for (n of notifService.notifications(); track n.id) {
-          <li class="notif-item" [class.notif-item--unread]="!n.read" [class.notif-item--static]="!canOpen(n)" (click)="onNotifClick(n)">
-            <span class="notif-icon">{{ icon(n.type) }}</span>
-            <div class="notif-content">
-              <p class="notif-title">{{ n.title }}</p>
-              <p class="notif-body">{{ n.body }}</p>
-              <p class="notif-meta">
-                @if (n.projectName) {
-                  <span class="notif-project">{{ n.projectName }}</span>
-                  <span aria-hidden="true">·</span>
+      @if (notifService.loaded()) {
+        <ul class="notif-list">
+          @for (n of notifService.notifications(); track n.id) {
+            <li class="notif-item" [class.notif-item--unread]="!n.read" [class.notif-item--static]="!canOpen(n)" (click)="onNotifClick(n)">
+              <app-icon class="notif-icon" [name]="icon(n.type)" />
+              <div class="notif-content">
+                <p class="notif-title">{{ n.title }}</p>
+                <p class="notif-body">{{ n.body }}</p>
+                <p class="notif-meta">
+                  @if (n.projectName) {
+                    <span class="notif-project">{{ n.projectName }}</span>
+                    <span aria-hidden="true">·</span>
+                  }
+                  <time [attr.datetime]="n.createdAt" [title]="n.createdAt | dateFormat:'dateTime'">{{ n.createdAt | dateFormat:'relative' }}</time>
+                </p>
+                @if (n.type === 'project.invited') {
+                  <div class="notif-actions">
+                    <button class="notif-btn notif-btn--accept"
+                      [disabled]="processing() === n.id"
+                      (click)="acceptInvitation($event, n)">
+                      Aceptar
+                    </button>
+                    <button class="notif-btn notif-btn--decline"
+                      [disabled]="processing() === n.id"
+                      (click)="declineInvitation($event, n)">
+                      Rechazar
+                    </button>
+                  </div>
                 }
-                <time [attr.datetime]="n.createdAt" [title]="n.createdAt | dateFormat:'dateTime'">{{ n.createdAt | dateFormat:'relative' }}</time>
-              </p>
-              @if (n.type === 'project.invited') {
-                <div class="notif-actions">
-                  <button class="notif-btn notif-btn--accept"
-                    [disabled]="processing() === n.id"
-                    (click)="acceptInvitation($event, n)">
-                    Aceptar
-                  </button>
-                  <button class="notif-btn notif-btn--decline"
-                    [disabled]="processing() === n.id"
-                    (click)="declineInvitation($event, n)">
-                    Rechazar
-                  </button>
-                </div>
+              </div>
+              @if (!n.read) {
+                <span class="notif-dot"></span>
               }
+            </li>
+          } @empty {
+            <li class="notif-empty">Sin notificaciones</li>
+          }
+        </ul>
+      } @else {
+        <span class="sr-only" role="status">Cargando notificaciones…</span>
+        <div class="notif-list" aria-hidden="true">
+          @for (width of [70, 54, 62]; track $index) {
+            <div class="notif-item notif-item--static">
+              <div class="skeleton skeleton-circle" style="width:16px;height:16px;margin-top:2px"></div>
+              <div class="notif-content">
+                <div class="skeleton skeleton-line" style="height:13px" [style.width.%]="width"></div>
+                <div class="skeleton skeleton-short" style="width:90%;margin-top:6px"></div>
+              </div>
             </div>
-            @if (!n.read) {
-              <span class="notif-dot"></span>
-            }
-          </li>
-        } @empty {
-          <li class="notif-empty">Sin notificaciones</li>
-        }
-      </ul>
+          }
+        </div>
+      }
 
       @if (notifService.hasMore()) {
         <button class="notif-load-more" [disabled]="notifService.loadingMore()" (click)="loadMore()">

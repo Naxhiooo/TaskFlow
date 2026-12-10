@@ -1,7 +1,7 @@
 <div class="page">
   <header class="page-header">
     <div>
-      <h1 class="page-title">Hola, {{ auth.currentUser()?.name }} 👋</h1>
+      <h1 class="page-title">Hola, {{ auth.currentUser()?.name }} <app-icon class="greeting-icon" name="hand" /></h1>
       <p class="page-subtitle">Aquí tienes un resumen de tus proyectos</p>
     </div>
     <a routerLink="/projects" class="btn btn-primary">Ver proyectos</a>
@@ -10,6 +10,7 @@
   <app-my-tasks />
 
   @if (projectService.loading()) {
+    <span class="sr-only" role="status">Cargando tus proyectos…</span>
     <div class="stats-grid">
       @for (i of [1]; track i) {
         <div class="skeleton-card" style="min-height:88px">

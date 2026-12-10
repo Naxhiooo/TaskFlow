@@ -1,7 +1,7 @@
 <div class="user-panel">
 
   <div class="user-panel-header">
-    <button class="user-panel-back" (click)="closed.emit()" title="Volver">←</button>
+    <button class="user-panel-back" (click)="closed.emit()" title="Volver"><app-icon name="arrow-left" /></button>
     <span class="user-panel-title">Mi perfil</span>
   </div>
 
@@ -16,7 +16,7 @@
           <div class="up-avatar-placeholder">{{ user()?.name | initials }}</div>
         }
         <label class="up-avatar-edit" title="Cambiar foto">
-          📷
+          <app-icon name="camera" label="Cambiar foto" />
           <input type="file" accept="image/*" class="up-file-input" (change)="onFileChange($event)" />
         </label>
       </div>
@@ -52,8 +52,8 @@
       <div class="up-divider"></div>
 
       <button class="up-toggle-pass" (click)="showPassSection.update(v => !v)">
-        🔒 Cambiar contraseña
-        <span class="up-toggle-arrow">{{ showPassSection() ? '▲' : '▼' }}</span>
+        <app-icon name="lock" /> Cambiar contraseña
+        <app-icon class="up-toggle-arrow" [name]="showPassSection() ? 'chevron-up' : 'chevron-down'" />
       </button>
 
       @if (showPassSection()) {

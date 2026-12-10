@@ -1,5 +1,32 @@
 @if (statsService.loading()) {
-  <div class="stats-loading">Cargando estadísticas...</div>
+  <span class="sr-only" role="status">Cargando estadísticas…</span>
+  <div class="stats-kpi-row" aria-hidden="true">
+    @for (kpi of [1, 2, 3, 4, 5, 6]; track kpi) {
+      <div class="stats-kpi">
+        <div class="skeleton" style="width:44px;height:32px"></div>
+        <div class="skeleton skeleton-short" style="width:70%"></div>
+      </div>
+    }
+  </div>
+  <div class="stats-card trend-card" aria-hidden="true">
+    <div class="skeleton skeleton-line" style="width:240px;max-width:100%;margin-bottom:16px"></div>
+    <div class="skeleton" style="height:160px"></div>
+  </div>
+  <div class="stats-grid" aria-hidden="true">
+    @for (card of [1, 2]; track card) {
+      <div class="stats-card">
+        <div class="skeleton skeleton-line" style="width:140px;margin-bottom:16px"></div>
+        <div class="stats-bars">
+          @for (width of [78, 52, 34, 61]; track $index) {
+            <div class="stats-bar-row">
+              <div class="skeleton skeleton-short" style="width:72px;flex-shrink:0"></div>
+              <div class="skeleton skeleton-short" [style.width.%]="width"></div>
+            </div>
+          }
+        </div>
+      </div>
+    }
+  </div>
 } @else if (statsService.loadError()) {
   <app-load-error message="No se pudieron cargar las estadísticas." (retry)="reload()" />
 } @else if (statsService.stats(); as s) {
@@ -18,17 +45,17 @@
       title="Tareas sin terminar cuyo día de vencimiento ya pasó"
       (click)="showTasks.emit({ due: 'overdue' })">
       <span class="stats-kpi-value" [class.stats-kpi-value--danger]="s.overdueTasks > 0">
-        @if (s.overdueTasks > 0) { <span aria-hidden="true">⚠ </span> }{{ s.overdueTasks }}
+        @if (s.overdueTasks > 0) { <app-icon class="stats-kpi-icon" name="triangle-alert" /> }{{ s.overdueTasks }}
       </span>
       <span class="stats-kpi-label">Vencidas</span>
-      @if (s.overdueTasks > 0) { <span class="stats-kpi-hint">Ver en la lista →</span> }
+      @if (s.overdueTasks > 0) { <span class="stats-kpi-hint">Ver en la lista <app-icon name="arrow-right" /></span> }
     </button>
     <button type="button" class="stats-kpi stats-kpi--link" [disabled]="!s.dueSoonTasks"
       title="Tareas sin terminar que vencen hoy o en los próximos 7 días"
       (click)="showTasks.emit({ due: 'soon' })">
       <span class="stats-kpi-value" style="color: var(--color-warning-text)">{{ s.dueSoonTasks }}</span>
       <span class="stats-kpi-label">Vencen en 7 días</span>
-      @if (s.dueSoonTasks > 0) { <span class="stats-kpi-hint">Ver en la lista →</span> }
+      @if (s.dueSoonTasks > 0) { <span class="stats-kpi-hint">Ver en la lista <app-icon name="arrow-right" /></span> }
     </button>
     <div class="stats-kpi" title="Tareas que pasaron a Completado en los últimos 7 días y siguen ahí">
       <span class="stats-kpi-value">{{ s.completedLast7Days }}</span>
@@ -178,7 +205,7 @@
               @if (m.overdueTasks > 0) {
                 <button type="button" class="workload-overdue" (click)="showTasks.emit({ assigneeId: m.userId, due: 'overdue' })"
                   [attr.aria-label]="overdueLabel(m)">
-                  <span aria-hidden="true">⚠</span> {{ count(m.overdueTasks, 'vencida') }}
+                  <app-icon name="triangle-alert" /> {{ count(m.overdueTasks, 'vencida') }}
                 </button>
               }
             </div>

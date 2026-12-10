@@ -25,6 +25,7 @@ import { IProjectMember } from '../../../../shared/interfaces/project.interface'
 import { isPastDue, localToday, toDateOnly } from '../../../../shared/utils/date-only.utils';
 import { canEditTask } from '../../../../shared/utils/permissions';
 import { matchesFilters } from '../../utils/task-filters';
+import { IconComponent, IconName } from '../../../../shared/components/icon/icon.component';
 
 export type TaskSortKey = 'dueDate' | 'priority' | 'status' | 'assignee';
 export interface ITaskSort { key: TaskSortKey; dir: 'asc' | 'desc' }
@@ -82,6 +83,7 @@ const priorityLabel = new PriorityLabelPipe();
   imports: [
     KanbanFiltersComponent, LoadErrorComponent, StatusLabelPipe, PriorityLabelPipe, TextOnPipe, DateFormatPipe, InitialsPipe,
     CdkMenuTrigger, CdkMenu, CdkMenuItem,
+    IconComponent,
   ],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './task-list.component.html',
@@ -320,10 +322,10 @@ export class TaskListComponent {
     return sort.dir === 'asc' ? 'ascending' : 'descending';
   }
 
-  sortIcon(key: TaskSortKey): string {
+  sortIcon(key: TaskSortKey): IconName {
     const sort = this.sort();
-    if (sort.key !== key) return '↕';
-    return sort.dir === 'asc' ? '↑' : '↓';
+    if (sort.key !== key) return 'chevrons-up-down';
+    return sort.dir === 'asc' ? 'arrow-up' : 'arrow-down';
   }
 
   isOverdue(task: ITask): boolean {

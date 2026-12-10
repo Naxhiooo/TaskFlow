@@ -5,13 +5,14 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { AuthService } from '../../services/auth.service';
 import { parseApiError } from '../../../../shared/utils/api-error.utils';
 import { invitationFromFragment } from '../../utils/invitation-link';
+import { IconComponent } from '../../../../shared/components/icon/icon.component';
 
 // Activating an account takes the link from the email and the password chosen at registration: the link
 // alone only proves access to the inbox, not that this person chose the account's password.
 @Component({
   selector: 'app-verify-email',
   standalone: true,
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink, IconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './verify-email.component.html',
 })

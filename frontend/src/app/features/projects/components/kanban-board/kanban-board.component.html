@@ -4,6 +4,7 @@
   (filtersChange)="filters.set($event)" />
 
 @if (taskService.loading()) {
+  <span class="sr-only" role="status">Cargando tareas…</span>
   <div class="kanban-board">
     @for (i of [1,2,3,4,5]; track i) {
       <div class="kanban-column">
@@ -35,7 +36,7 @@
         <div class="column-header-actions">
           <span class="column-count">{{ getColumnTasks(status).length }}</span>
           <button type="button" class="btn-add-task" (click)="openCreate(status)" title="Agregar tarea"
-                  [attr.aria-label]="'Agregar tarea en ' + (status | statusLabel)">+</button>
+                  [attr.aria-label]="'Agregar tarea en ' + (status | statusLabel)"><app-icon name="plus" /></button>
         </div>
       </div>
 

@@ -1,5 +1,5 @@
 <div class="auth-form-wrapper">
-  <div class="check-email-icon">📧</div>
+  <div class="check-email-icon state-icon--info"><app-icon name="mail" [strokeWidth]="1.5" /></div>
   <h1 class="auth-title">Revisa tu correo</h1>
 
   @if (email()) {
@@ -19,13 +19,13 @@
   <div class="check-email-resend">
     @if (notice()) {
       <div class="alert alert-info">
-        <span class="alert-icon">ℹ</span>
+        <app-icon class="alert-icon" name="info" />
         {{ notice() }}
       </div>
     }
     @if (error()) {
       <div class="alert alert-error">
-        <span class="alert-icon">⚠</span>
+        <app-icon class="alert-icon" name="circle-alert" />
         {{ error() }}
       </div>
     }

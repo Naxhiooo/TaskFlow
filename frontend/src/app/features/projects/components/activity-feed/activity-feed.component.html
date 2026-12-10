@@ -4,13 +4,14 @@
   @if (!entityId) {
     <div class="af-toolbar">
       <button class="btn btn-ghost btn-sm" (click)="exportCsv()" title="Exportar actividad a CSV">
-        ↓ Exportar CSV
+        <app-icon name="download" /> Exportar CSV
       </button>
     </div>
   }
 
   <!-- ── Skeleton ─────────────────────────────── -->
   @if (activityService.loading() && activityService.items().length === 0) {
+    <span class="sr-only" role="status">Cargando la actividad…</span>
     <div class="af-timeline">
       @for (i of [1,2,3,4,5]; track i) {
         <div class="af-item">
@@ -33,7 +34,7 @@
   <!-- ── Empty ─────────────────────────────────── -->
   } @else if (activityService.items().length === 0) {
     <div class="af-empty">
-      <span class="af-empty-icon" aria-hidden="true">🕒</span>
+      <app-icon class="af-empty-icon" name="history" />
       <p>Sin actividad registrada aún.</p>
       @if (entityId) {
         <span>Los cambios y comentarios de esta tarea aparecerán aquí.</span>
@@ -53,7 +54,7 @@
           <div class="af-item">
             <div class="af-icon-col">
               <div class="af-icon" [class]="'af-icon--' + color(item.action)">
-                {{ icon(item.action) }}
+                <app-icon [name]="icon(item.action)" />
               </div>
               @if (!last) { <div class="af-line"></div> }
             </div>
