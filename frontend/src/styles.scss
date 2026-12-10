@@ -638,7 +638,9 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
 .task-labels { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
 .task-label-chip { font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 10px; color: #fff; letter-spacing: .3px; }
 
-.label-selector { display: flex; flex-wrap: wrap; gap: 6px; }
+/* padding-right: room for the Editar/Eliminar buttons that float 36px past each chip (.label-chip-actions);
+   without it, a chip at the end of a row pushes them, even hidden, out of the modal, which then scrolls sideways. */
+.label-selector { display: flex; flex-wrap: wrap; gap: 6px; padding-right: 36px; }
 .label-chip {
   font-size: 12px; font-weight: 500; padding: 4px 12px; border-radius: 12px;
   border: 1.5px solid; cursor: pointer; transition: all .15s; background: transparent; color: var(--color-text);
@@ -1115,7 +1117,8 @@ button.stats-kpi--link:disabled { cursor: default; }
   .page-header { flex-direction: column; align-items: flex-start; gap: 12px; }
 
   /* -- Tabs: scroll horizontal if needed --------------- */
-  .tab-bar { overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 2px; flex-wrap: nowrap; }
+  /* max-width: the stacked header sizes the bar to its tabs, so without a cap it never scrolls and the page does. */
+  .tab-bar { overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 2px; flex-wrap: nowrap; max-width: 100%; }
   .tab-btn { padding: 6px 12px; font-size: 13px; white-space: nowrap; flex-shrink: 0; }
 
   /* -- Projects grid: single column -------------------- */
