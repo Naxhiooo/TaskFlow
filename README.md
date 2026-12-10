@@ -66,7 +66,7 @@
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                        CLIENT (Angular 21)                       │
+│                        CLIENT (Angular 22)                       │
 │                                                                  │
 │  ┌──────────┐  ┌──────────────┐  ┌──────────┐  ┌────────────┐  │
 │  │  Auth    │  │   Projects   │  │Dashboard │  │  Profile   │  │
@@ -116,7 +116,7 @@
 ### Backend
 | Layer | Technology | Notes |
 |---|---|---|
-| Runtime | Node.js 20 + TypeScript | Strict mode |
+| Runtime | Node.js 26 + TypeScript | Strict mode |
 | Framework | Express 4 | Repository + Service pattern |
 | Primary DB | PostgreSQL 16 via Prisma ORM | Migrations, type-safe queries |
 | Audit DB | MongoDB 7 via Mongoose | Append-only activity logs |
@@ -130,7 +130,7 @@
 ### Frontend
 | Layer | Technology | Notes |
 |---|---|---|
-| Framework | Angular 21 | Standalone components only |
+| Framework | Angular 22 | Standalone components only |
 | State | Angular Signals | No NgRx or BehaviorSubjects |
 | Drag & drop | Angular CDK `DragDropModule` | Kanban with auto-scroll |
 | Styling | Global SCSS | CSS custom properties, no component styles |
@@ -196,7 +196,7 @@ taskflow/
 
 ### Prerequisites
 
-- **Node.js 20+**
+- **Node.js 26** (LTS), the version CI and the Docker images use. The frontend's Angular 22 requires Node `^22.22.3 || ^24.15.0 || >=26.0.0`.
 - **Docker + Docker Compose** (for the databases and the test inbox)
 
 ### 1 — Configure
