@@ -1,5 +1,32 @@
 @if (statsService.loading()) {
-  <div class="stats-loading">Cargando estadísticas...</div>
+  <span class="sr-only" role="status">Cargando estadísticas…</span>
+  <div class="stats-kpi-row" aria-hidden="true">
+    @for (kpi of [1, 2, 3, 4, 5, 6]; track kpi) {
+      <div class="stats-kpi">
+        <div class="skeleton" style="width:44px;height:32px"></div>
+        <div class="skeleton skeleton-short" style="width:70%"></div>
+      </div>
+    }
+  </div>
+  <div class="stats-card trend-card" aria-hidden="true">
+    <div class="skeleton skeleton-line" style="width:240px;max-width:100%;margin-bottom:16px"></div>
+    <div class="skeleton" style="height:160px"></div>
+  </div>
+  <div class="stats-grid" aria-hidden="true">
+    @for (card of [1, 2]; track card) {
+      <div class="stats-card">
+        <div class="skeleton skeleton-line" style="width:140px;margin-bottom:16px"></div>
+        <div class="stats-bars">
+          @for (width of [78, 52, 34, 61]; track $index) {
+            <div class="stats-bar-row">
+              <div class="skeleton skeleton-short" style="width:72px;flex-shrink:0"></div>
+              <div class="skeleton skeleton-short" [style.width.%]="width"></div>
+            </div>
+          }
+        </div>
+      </div>
+    }
+  </div>
 } @else if (statsService.loadError()) {
   <app-load-error message="No se pudieron cargar las estadísticas." (retry)="reload()" />
 } @else if (statsService.stats(); as s) {

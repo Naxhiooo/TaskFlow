@@ -4,6 +4,7 @@
   (filtersChange)="filters.set($event)" />
 
 @if (taskService.loading()) {
+  <span class="sr-only" role="status">Cargando tareas…</span>
   <div class="kanban-board">
     @for (i of [1,2,3,4,5]; track i) {
       <div class="kanban-column">

@@ -70,6 +70,8 @@ ul { list-style: none; }
 }
 
 /* -- Skeleton loading --------------------------------- */
+/* While a section loads it shows grey blocks in the shape of its content, so nothing jumps when the data comes.
+   Next to the blocks goes <span class="sr-only" role="status">Cargando…</span>, which screen readers read. */
 @keyframes shimmer {
   0%   { background-position: -400px 0; }
   100% { background-position:  400px 0; }
@@ -91,6 +93,8 @@ ul { list-style: none; }
 .skeleton-title { height: 18px; width: 60%; }
 .skeleton-short { height: 12px; width: 40%; }
 .skeleton-full  { height: 12px; width: 100%; }
+.skeleton-circle { border-radius: 50%; flex-shrink: 0; }
+.skeleton-stack  { display: flex; flex-direction: column; gap: 8px; }
 
 /* -- Icons (shared/components/icon) ------------------- */
 /* Lucide's inline SVGs are 1em by default: the font-size around one sets its size, and it sits on the text line. */
@@ -575,7 +579,6 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
 .comments-section { display: flex; flex-direction: column; gap: 12px; }
 .comments-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
 .comments-count { background: var(--color-bg); border-radius: 10px; padding: 2px 8px; font-size: 11px; font-weight: 500; color: var(--color-text-muted); }
-.comments-loading { font-size: 13px; color: var(--color-text-muted); }
 .comments-empty { font-size: 13px; color: var(--color-text-muted); }
 .comments-list { display: flex; flex-direction: column; gap: 12px; max-height: 240px; overflow-y: auto; }
 .comment { display: flex; gap: 10px; }
@@ -627,7 +630,6 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
 .btn-clear-filters:hover { border-color: var(--color-danger); color: var(--color-danger-text); }
 
 /* -- States ------------------------------------------- */
-.loading-state { text-align: center; padding: 48px; color: var(--color-text-muted); }
 .empty-state { grid-column: 1 / -1; text-align: center; padding: 48px 24px; background: var(--color-bg-card); border: 2px dashed var(--color-border); border-radius: var(--radius-lg); }
 .empty-state h3 { margin-bottom: 8px; }
 .empty-state p { color: var(--color-text-muted); margin-bottom: 16px; }
@@ -909,7 +911,6 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
 .mention-item:hover, .mention-item--active { background: rgba(99,102,241,.12); color: var(--color-primary-text); }
 
 /* -- Project stats ----------------------------------------- */
-.stats-loading { color: var(--color-text-muted); font-size: 13px; padding: 24px 0; }
 .stats-empty   { color: var(--color-text-muted); font-size: 13px; padding: 12px 0; }
 
 .stats-kpi-row {

@@ -4,6 +4,7 @@
   @if (loadError()) {
     <app-load-error message="No se pudieron cargar tus tareas." (retry)="load()" />
   } @else if (tasks() === null) {
+    <span class="sr-only" role="status">Cargando tus tareas…</span>
     <div class="my-tasks-grid">
       @for (i of [1, 2, 3, 4]; track i) {
         <div class="skeleton-card" style="min-height:120px">

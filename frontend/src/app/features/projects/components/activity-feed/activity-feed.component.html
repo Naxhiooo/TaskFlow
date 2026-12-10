@@ -11,6 +11,7 @@
 
   <!-- ── Skeleton ─────────────────────────────── -->
   @if (activityService.loading() && activityService.items().length === 0) {
+    <span class="sr-only" role="status">Cargando la actividad…</span>
     <div class="af-timeline">
       @for (i of [1,2,3,4,5]; track i) {
         <div class="af-item">

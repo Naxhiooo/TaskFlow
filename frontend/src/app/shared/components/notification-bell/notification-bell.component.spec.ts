@@ -22,6 +22,7 @@ describe('NotificationBellComponent', () => {
     unreadCount: () => 1,
     hasMore: () => false,
     loadingMore: () => false,
+    loaded: signal(true),
   };
 
   const create = () => {
@@ -37,7 +38,10 @@ describe('NotificationBellComponent', () => {
     return TestBed.createComponent(NotificationBellComponent);
   };
 
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    notifService.loaded.set(true);
+  });
 
   it('opens the task on its project\'s page, and marks the notification read', () => {
     create().componentInstance.onNotifClick(notification());
@@ -79,5 +83,23 @@ describe('NotificationBellComponent', () => {
     expect(first.querySelector('time')?.textContent).toBe('hace 5 min');
     expect(second.querySelector('.notif-project')).toBeNull();
     expect(second.querySelector('time')).not.toBeNull();
+  });
+
+  it('shows a skeleton until the first page arrives, not «Sin notificaciones»', () => {
+    notifService.notifications.set([]);
+    notifService.loaded.set(false);
+    const fixture = create();
+    fixture.componentInstance.open.set(true);
+    fixture.detectChanges();
+
+    const dropdown = fixture.nativeElement.querySelector('.notif-dropdown') as HTMLElement;
+    expect(dropdown.querySelector('[role="status"]')?.textContent).toBe('Cargando notificaciones…');
+    expect(dropdown.querySelector('.skeleton')).not.toBeNull();
+    expect(dropdown.textContent).not.toContain('Sin notificaciones');
+
+    notifService.loaded.set(true);
+    fixture.detectChanges();
+    expect(dropdown.querySelector('.skeleton')).toBeNull();
+    expect(dropdown.textContent).toContain('Sin notificaciones');
   });
 });

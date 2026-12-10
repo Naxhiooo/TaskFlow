@@ -7,7 +7,21 @@
   </h3>
 
   @if (commentService.loading()) {
-    <div class="comments-loading">Cargando comentarios...</div>
+    <span class="sr-only" role="status">Cargando comentarios…</span>
+    <div class="comments-list" aria-hidden="true">
+      @for (width of [88, 64]; track $index) {
+        <div class="comment">
+          <div class="skeleton skeleton-circle" style="width:30px;height:30px"></div>
+          <div class="comment-body">
+            <div class="comment-header">
+              <div class="skeleton skeleton-short" style="width:96px"></div>
+              <div class="skeleton skeleton-short" style="width:52px;height:10px"></div>
+            </div>
+            <div class="skeleton skeleton-full" [style.width.%]="width"></div>
+          </div>
+        </div>
+      }
+    </div>
   } @else if (loadFailed()) {
     <app-load-error message="No se pudieron cargar los comentarios." (retry)="load()" />
   } @else {

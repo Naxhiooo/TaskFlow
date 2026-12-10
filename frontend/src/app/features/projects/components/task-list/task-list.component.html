@@ -4,7 +4,34 @@
   (filtersChange)="filters.set($event)" />
 
 @if (taskService.loading()) {
-  <div class="loading-state">Cargando tareas...</div>
+  <span class="sr-only" role="status">Cargando tareas…</span>
+  <div class="task-list-toolbar" aria-hidden="true">
+    <div class="skeleton skeleton-line" style="width:72px"></div>
+    <div class="skeleton" style="width:124px;height:30px"></div>
+  </div>
+  <div class="task-list-wrap" aria-hidden="true">
+    <table class="task-list">
+      <thead>
+        <tr>
+          <th class="task-list-check"></th>
+          <th>Tarea</th>
+          @for (col of columns; track col.key) { <th>{{ col.label }}</th> }
+        </tr>
+      </thead>
+      <tbody>
+        @for (width of [62, 48, 74, 55, 68, 40]; track $index) {
+          <tr>
+            <td class="task-list-check"><div class="skeleton" style="width:16px;height:16px;border-radius:4px"></div></td>
+            <td class="task-list-main"><div class="skeleton skeleton-line" [style.width.%]="width"></div></td>
+            <td><div class="skeleton skeleton-line" style="width:84px"></div></td>
+            <td><div class="skeleton skeleton-line" style="width:58px;height:18px;border-radius:999px"></div></td>
+            <td><div class="skeleton skeleton-line" style="width:64px"></div></td>
+            <td><div class="skeleton skeleton-circle" style="width:24px;height:24px"></div></td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
 } @else if (taskService.loadError()) {
   <app-load-error message="No se pudieron cargar las tareas." (retry)="reload()" />
 } @else {
