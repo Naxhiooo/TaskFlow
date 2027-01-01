@@ -112,7 +112,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # The images of docker-compose.prod.yml, built on the runner and never pushed anywhere.
       - name: Build the API image
         run: docker build --tag taskflow-api:ci backend
